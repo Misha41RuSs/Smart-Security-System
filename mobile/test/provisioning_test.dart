@@ -49,6 +49,36 @@ void main() {
       expect(() => CloudSession.validateUrl(value), throwsFormatException);
     }
   });
+  test(
+    'BLE clock bootstrap uses a numeric UTC timestamp and preserves old status',
+    () {
+      final frames = provisioningFrames({
+        'ssid': 'lab',
+        'password': '',
+      }, utcMs: 1800000000123);
+      final bytes = frames
+          .skip(1)
+          .take(frames.length - 2)
+          .expand((frame) => frame.skip(4));
+      expect(jsonDecode(utf8.decode(bytes.toList()))['utcMs'], 1800000000123);
+      expect(NetworkStatus([1, 7, 0, 0]).clockSupported, isFalse);
+      final rtc = NetworkStatus([1, 0xf3, 5, 0]);
+      expect(rtc.rtcReady && rtc.timeFromRtc && rtc.timeKnown, isTrue);
+      expect(rtc.queued, 5);
+    },
+  );
+  test(
+    'private IPv4 gets the stand HTTPS port and public URLs stay explicit',
+    () {
+      expect(
+        CloudSession.validateUrl('172.20.10.2'),
+        'https://172.20.10.2:8443',
+      );
+      expect(CloudSession.isBenchIp('172.32.0.1'), isFalse);
+      expect(CloudSession.isBenchIp('example.org'), isFalse);
+      expect(() => CloudSession.validateUrl('8.8.8.8'), throwsFormatException);
+    },
+  );
   test('network status distinguishes Wi-Fi from reachable cloud', () {
     final offline = NetworkStatus([1, 3, 12, 2]);
     expect(offline.configured, isTrue);

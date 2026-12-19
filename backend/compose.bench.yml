@@ -1,0 +1,20 @@
+name: vkr-bench
+services:
+  db:
+    extends:
+      file: docker-compose.yml
+      service: db
+  backend:
+    extends:
+      file: docker-compose.yml
+      service: backend
+    user: "${BENCH_UID:?Run via bench.sh}"
+    environment:
+      SPRING_PROFILES_ACTIVE: bench
+      SERVER_PORT: 8443
+    ports:
+      - "${BENCH_IP:?Run via bench.sh}:8443:8443"
+    volumes:
+      - ./.bench/leaf:/run/bench:ro
+volumes:
+  database:

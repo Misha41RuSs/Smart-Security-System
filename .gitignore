@@ -83,3 +83,4 @@ backend/target/
 backend/.idea/
 backend/*.iml
 .vscode/
+backend/.bench/

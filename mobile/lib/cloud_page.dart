@@ -90,7 +90,8 @@ class _CloudPageState extends State<CloudPage> {
           TextField(
             controller: address,
             decoration: const InputDecoration(
-              labelText: 'Адрес облака',
+              labelText: 'Адрес сервера',
+              helperText: 'HTTPS или локальный IP MacBook (порт 8443)',
               hintText: 'https://home.example.ru',
             ),
             keyboardType: TextInputType.url,
@@ -292,7 +293,11 @@ class _CloudDevicePageState extends State<CloudDevicePage>
             subtitle: Text(
               snapshot?['sampled_at'] == null
                   ? 'Ожидаем первый замер'
-                  : 'Последний замер: ${date(snapshot!['sampled_at'])}',
+                  : snapshot?['measured_at'] == null
+                  ? 'Получено сервером: ${date(snapshot!['sampled_at'])}'
+                  : 'Замер: ${date(snapshot!['measured_at'])} '
+                        '(${snapshot!['time_source'] ?? 'ESP32'})\n'
+                        'Получено сервером: ${date(snapshot!['sampled_at'])}',
             ),
           ),
           if (message != null) Text(message!),

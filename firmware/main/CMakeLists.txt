@@ -1,15 +1,23 @@
-option(SECURITY_CLIMATE_NODE "Build the second ESP32 climate-only node" OFF)
+option(SECURITY_CLIMATE_NODE "Build the ESP32-CL sensor node" OFF)
 if(SECURITY_CLIMATE_NODE)
-    set(node_source "climate_main.c")
+    set(node_source "nodes/climate.c")
 else()
-    set(node_source "main.c" "sonar.c" "sonar_decode.c")
+    set(node_source "nodes/security.c" "sensors/sonar.c" "sensors/sonar_decode.c")
 endif()
 
-idf_component_register(SRCS ${node_source} "climate.c" "security_ble.c" "cloud.c"
-                       PRIV_REQUIRES bt nvs_flash esp_hw_support esp_wifi esp_netif esp_event esp_http_client mbedtls json lwip
-                       REQUIRES driver esp_driver_i2c esp_driver_rmt esp_timer esp_adc
-                       INCLUDE_DIRS "")
+idf_component_register(
+    SRCS ${node_source}
+         "sensors/climate.c" "clock/node_clock.c" "clock/ds3231_codec.c"
+         "transport/security_ble.c" "transport/cloud.c"
+    PRIV_REQUIRES bt nvs_flash esp_hw_support esp_wifi esp_netif esp_event esp_http_client mbedtls json lwip
+    REQUIRES driver esp_driver_i2c esp_driver_rmt esp_timer esp_adc
+    INCLUDE_DIRS "clock" "sensors" "transport")
 
 if(SECURITY_CLIMATE_NODE)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE SECURITY_CLIMATE_NODE=1)
+endif()
+
+if(VKR_BENCH_CA)
+    target_add_binary_data(${COMPONENT_LIB} "${VKR_BENCH_CA}" TEXT RENAME_TO bench_ca)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE VKR_BENCH_TLS=1)
 endif()

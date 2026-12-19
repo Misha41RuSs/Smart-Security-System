@@ -316,7 +316,10 @@ class BleSecurity extends ChangeNotifier {
     if (!_ready || _device == null || _writing) {
       throw StateError('Нет свободного BLE-соединения');
     }
-    final frames = provisioningFrames(config);
+    final frames = provisioningFrames(
+      config,
+      utcMs: DateTime.now().millisecondsSinceEpoch,
+    );
     final session = _session;
     final characteristic = QualifiedCharacteristic(
       deviceId: _device!.id,

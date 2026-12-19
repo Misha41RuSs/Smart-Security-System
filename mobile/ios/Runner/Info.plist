@@ -26,6 +26,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Приложение обращается к серверу стенда в локальной сети для просмотра показаний и управления охраной.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Bluetooth нужен для подключения к ESP32, управления охраной и получения показаний датчиков.</string>
 	<key>UIApplicationSceneManifest</key>

@@ -30,6 +30,8 @@ public class CloudApi {
                         @NotNull @Pattern(regexp="DISTANCE|LIGHT|OVERHEAT") String kind,
                         @Positive Long occurredAt, @PositiveOrZero long uptimeMs) {}
     public record Poll(@Pattern(regexp="01[a-f0-9]{34}") String packet,
+                       @Positive Long measuredAt,
+                       @Pattern(regexp="RTC|SNTP|SERVER|PHONE|UNKNOWN") String timeSource,
                        @PositiveOrZero long ackId,
                        @Pattern(regexp="APPLIED|REJECTED") String ackStatus,
                        @NotNull @Size(max=8) List<@Valid Event> alerts,
@@ -74,7 +76,7 @@ public class CloudApi {
         owned(id,token); return snapshot(id);
     }
     private Map<String,Object> snapshot(String id) {
-        var result = new LinkedHashMap<>(db.queryForMap("SELECT id,name,role,last_seen,packet,sampled_at,lost_alerts FROM device WHERE id=?", id));
+        var result = new LinkedHashMap<>(db.queryForMap("SELECT id,name,role,last_seen,packet,sampled_at,measured_at,time_source,lost_alerts FROM device WHERE id=?", id));
         Long seen = (Long)result.get("last_seen");
         result.put("online", seen != null && clock.millis()-seen < 15000);
         result.put("serverTime",clock.millis());
@@ -108,7 +110,11 @@ public class CloudApi {
         if (p.packet()!=null) {
             boolean climate = (Integer.parseInt(p.packet().substring(2,4),16)&32)!=0;
             if (climate != "CLIMATE".equals(d.get("role"))) throw new ResponseStatusException(CONFLICT,"Node role mismatch");
-            if (requested) db.update("UPDATE device SET packet=?,sampled_at=? WHERE id=?",p.packet(),now,id);
+            if (requested) {
+                // Keep sampled_at as receipt time for existing clients and historical rows.
+                db.update("UPDATE device SET packet=?,sampled_at=?,measured_at=?,time_source=? WHERE id=?",
+                        p.packet(), now, p.measuredAt(), p.timeSource(), id);
+            }
         }
         db.update("UPDATE device_command SET status='EXPIRED' WHERE device_id=? AND status='PENDING' AND expires_at<=?",id,now);
         if (p.ackId()>0) {
@@ -124,6 +130,7 @@ public class CloudApi {
         var pending = db.queryForList("SELECT id,code,expires_at FROM device_command WHERE device_id=? AND status='PENDING' ORDER BY id LIMIT 1",id);
         if (!pending.isEmpty()) pending.getFirst().put("ttlMs",(Long)pending.getFirst().remove("expires_at")-now);
         Map<String,Object> response = new LinkedHashMap<>();
+        response.put("serverTime",clock.millis());
         response.put("telemetry",requested);
         response.put("leaseMs",requested ? (Long)d.get("viewer_until")-now : 0);
         response.put("ackEvents",ackEvents);

@@ -1,0 +1,2 @@
+ALTER TABLE device ADD COLUMN measured_at BIGINT;
+ALTER TABLE device ADD COLUMN time_source VARCHAR(12);

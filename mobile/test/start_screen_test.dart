@@ -19,7 +19,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Email'), findsOneWidget);
     expect(find.text('Войти'), findsOneWidget);
-    expect(find.text('Адрес облака'), findsOneWidget);
+    expect(find.text('Адрес сервера'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

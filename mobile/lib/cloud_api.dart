@@ -19,8 +19,28 @@ class CloudSession extends ChangeNotifier {
     _loaded = true;
   }
 
+  static bool isBenchIp(String host) {
+    final address = InternetAddress.tryParse(host);
+    if (address == null || address.type != InternetAddressType.IPv4) {
+      return false;
+    }
+    final b = address.rawAddress;
+    return b[0] == 10 ||
+        (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+        (b[0] == 192 && b[1] == 168);
+  }
+
+  static SecurityContext? _benchContext;
+  static SecurityContext? contextFor(String host) {
+    const ca = String.fromEnvironment('VKR_BENCH_CA_DER');
+    if (ca.isEmpty || !isBenchIp(host)) return null;
+    return _benchContext ??= SecurityContext()
+      ..setTrustedCertificatesBytes(base64Decode(ca));
+  }
+
   static String validateUrl(String input) {
-    final uri = Uri.tryParse(input.trim());
+    final value = input.trim();
+    final uri = Uri.tryParse(isBenchIp(value) ? 'https://$value:8443' : value);
     if (uri == null ||
         uri.scheme != 'https' ||
         uri.host.isEmpty ||
@@ -65,7 +85,7 @@ class CloudSession extends ChangeNotifier {
     if (baseUrl.isEmpty) {
       throw const FormatException('Сначала укажи адрес облака');
     }
-    final client = HttpClient()
+    final client = HttpClient(context: contextFor(Uri.parse(baseUrl).host))
       ..connectionTimeout = const Duration(seconds: 10);
     try {
       return await (() async {

@@ -3,7 +3,7 @@ import 'dart:convert';
 const configUuid = 'd91fc004-cc92-4e99-9c67-2f7396311bce';
 const networkUuid = 'd91fc005-cc92-4e99-9c67-2f7396311bce';
 
-List<List<int>> provisioningFrames(Map<String, String> config) {
+List<List<int>> provisioningFrames(Map<String, String> config, {int? utcMs}) {
   final ssid = utf8.encode(config['ssid'] ?? '');
   final password = utf8.encode(config['password'] ?? '');
   if (ssid.isEmpty || ssid.length > 32) {
@@ -16,7 +16,7 @@ List<List<int>> provisioningFrames(Map<String, String> config) {
       'Пароль Wi-Fi — от 8 до 63 байт. Для открытой сети оставь пустым.',
     );
   }
-  final payload = utf8.encode(jsonEncode(config));
+  final payload = utf8.encode(jsonEncode({...config, 'utcMs': ?utcMs}));
   if (payload.length >= 1024) {
     throw const FormatException('Настройки слишком длинные.');
   }
@@ -37,9 +37,14 @@ class NetworkStatus {
     wifi = bytes[1] & 2 != 0;
     cloud = bytes[1] & 4 != 0;
     storageError = bytes[1] & 8 != 0;
+    clockSupported = bytes[1] & 16 != 0;
+    rtcReady = bytes[1] & 32 != 0;
+    timeFromRtc = bytes[1] & 64 != 0;
+    timeKnown = bytes[1] & 128 != 0;
     queued = bytes[2];
     lost = bytes[3];
   }
   late final bool configured, wifi, cloud, storageError;
+  late final bool clockSupported, rtcReady, timeFromRtc, timeKnown;
   late final int queued, lost;
 }

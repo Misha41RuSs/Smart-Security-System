@@ -9,6 +9,7 @@
 #include "driver/uart.h"
 #include "climate.h"
 #include "cloud.h"
+#include "node_clock.h"
 #include "esp_timer.h"
 #include "sonar.h"
 #include "esp_adc/adc_oneshot.h"
@@ -299,13 +300,15 @@ static void uart_task(void *arg)
 
 void app_main(void)
 {
+    i2c_master_bus_handle_t bus = sensor_bus_start();
+    node_clock_start(bus);
     esp_err_t cloud_err = cloud_start(apply_security_command);
     if (cloud_err != ESP_OK) {
         ESP_LOGE("cloud", "Cloud disabled, local control remains available: %s", esp_err_to_name(cloud_err));
     }
     xTaskCreate(sensor_task, "sensor_task", 4096, NULL, 5, NULL);
     xTaskCreate(uart_task, "uart_task", 4096, NULL, 5, NULL);
-    ESP_ERROR_CHECK(climate_start(update_climate));
+    if (bus) ESP_ERROR_CHECK(climate_start(bus, update_climate));
     esp_err_t err = security_ble_start(apply_security_command);
     if (err != ESP_OK) {
         ESP_LOGE("security_ble", "BLE unavailable: %s", esp_err_to_name(err));

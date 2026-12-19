@@ -198,6 +198,22 @@ class _WifiPageState extends State<WifiPage> {
               ),
             ),
           ),
+        if (status?.clockSupported == true)
+          ListTile(
+            leading: const Icon(Icons.schedule),
+            title: Text(
+              status!.rtcReady
+                  ? 'DS3231: часы готовы'
+                  : 'DS3231: время не подтверждено',
+            ),
+            subtitle: Text(
+              !status!.timeKnown
+                  ? 'Для начальной установки времени сохрани настройки с телефона.'
+                  : status!.timeFromRtc
+                  ? 'Время восстановлено из DS3231'
+                  : 'Время получено от телефона или по сети',
+            ),
+          ),
         if (status?.storageError == true)
           const Text(
             'Ошибка памяти или запуска сетевого модуля ESP32. Проверь Serial Monitor и таблицу разделов. Тревоги могут не сохраниться.',

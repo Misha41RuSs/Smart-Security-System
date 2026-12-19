@@ -58,6 +58,34 @@ class CloudApiTest {
         body.put("packet","0101000000000a010001dc26000000000000"); poll(body);
         assertEquals(packet,live().get("packet").asText()); // unsolicited packet was ignored
     }
+    @Test void keepsNodeAndServerTimesDistinctAcrossRetriesAndLegacyPackets() throws Exception {
+        live();
+        long received = clock.millis();
+        long offlineTime = received - 3600000;
+        var body = pollBody();
+        body.put("packet", packet);
+        body.put("measuredAt", received - 1200);
+        body.put("timeSource", "RTC");
+        body.put("alerts", List.of(Map.of("id","c".repeat(32), "kind","LIGHT",
+                "uptimeMs", 8000, "occurredAt", offlineTime)));
+        assertEquals(received, poll(body).get("serverTime").asLong());
+        var first = live();
+        assertEquals(received, first.get("sampled_at").asLong());
+        assertEquals(received - 1200, first.get("measured_at").asLong());
+        assertEquals("RTC", first.get("time_source").asText());
+        clock.now.addAndGet(3000);
+        poll(body);
+        var events = live().get("alerts");
+        assertEquals(1, events.size());
+        assertEquals(offlineTime, events.get(0).get("occurred_at").asLong());
+        assertEquals(received, events.get(0).get("received_at").asLong());
+        var legacy = pollBody();
+        legacy.put("packet", packet);
+        poll(legacy);
+        assertTrue(live().get("measured_at").isNull());
+        assertTrue(live().get("time_source").isNull());
+    }
+
     @Test void alertsDeliveredWithoutViewerAndDeduplicatedOnRetry() throws Exception {
         var body=pollBody();
         body.put("alerts",List.of(Map.of("id","a".repeat(32),"kind","DISTANCE","uptimeMs",1234)));

@@ -1,4 +1,5 @@
 #include "climate.h"
+#include "node_clock.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/i2c_master.h"
@@ -161,7 +162,7 @@ static esp_err_t bmp280_read(i2c_master_dev_handle_t dev, const bmp280_calib_t *
 
 /* ======================= Задача опроса климата ======================= */
 
-static void climate_task(void *arg)
+i2c_master_bus_handle_t sensor_bus_start(void)
 {
     i2c_master_bus_config_t bus_cfg = {
         .i2c_port = I2C_NUM_0,
@@ -174,9 +175,14 @@ static void climate_task(void *arg)
     i2c_master_bus_handle_t bus;
     if (i2c_new_master_bus(&bus_cfg, &bus) != ESP_OK) {
         ESP_LOGE(TAG, "I2C bus init failed, climate sensors disabled");
-        vTaskDelete(NULL);
-        return;
+        return NULL;
     }
+    return bus;
+}
+
+static void climate_task(void *arg)
+{
+    i2c_master_bus_handle_t bus = arg;
 
     i2c_master_dev_handle_t aht = NULL, bmp = NULL;
     bool aht_ready = false, bmp_ready = false;
@@ -250,6 +256,7 @@ static void climate_task(void *arg)
         }
 
         on_sample(&snap);
+        node_clock_service();
 
         cycle++;
         vTaskDelay(pdMS_TO_TICKS(CLIMATE_PERIOD_MS));
@@ -257,10 +264,10 @@ static void climate_task(void *arg)
 }
 
 
-esp_err_t climate_start(void (*callback)(const climate_data_t *))
+esp_err_t climate_start(i2c_master_bus_handle_t bus, void (*callback)(const climate_data_t *))
 {
     if (callback == NULL) return ESP_ERR_INVALID_ARG;
     on_sample = callback;
-    return xTaskCreate(climate_task, "climate_task", 4096, NULL, 4, NULL) == pdPASS
+    return xTaskCreate(climate_task, "climate_task", 5120, bus, 4, NULL) == pdPASS
         ? ESP_OK : ESP_ERR_NO_MEM;
 }

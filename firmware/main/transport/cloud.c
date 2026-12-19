@@ -1,7 +1,10 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
-#include <time.h>
+#include "node_clock.h"
+#ifdef VKR_BENCH_TLS
+#include "lwip/ip4_addr.h"
+#endif
 #include "cloud.h"
 #include "cJSON.h"
 #include "esp_crt_bundle.h"
@@ -39,6 +42,8 @@ static event_store_t outbox;
 static nvs_handle_t storage;
 static SemaphoreHandle_t lock;
 static uint8_t latest[18];
+static int64_t measured_ms;
+static const char *sample_clock;
 static bool have_sample, configured, reconfigure, wifi_ready, cloud_ready, storage_failed;
 static bool initialized;
 static void (*command_handler)(security_command_t);
@@ -58,6 +63,8 @@ void cloud_publish(const uint8_t packet[18], uint8_t rising)
     if (!initialized) return;
     xSemaphoreTake(lock, portMAX_DELAY);
     memcpy(latest, packet, 18);
+    measured_ms = node_clock_now_ms();
+    sample_clock = measured_ms ? node_clock_source() : "UNKNOWN";
     have_sample = true;
     bool changed = false;
     for (int i = 0; i < 3; i++) {
@@ -75,9 +82,7 @@ void cloud_publish(const uint8_t packet[18], uint8_t rising)
         for (int j = 0; j < 16; j++) snprintf(event->id + 2*j, 3, "%02x", random[j]);
         event->kind = i;
         event->uptime_ms = esp_timer_get_time()/1000;
-        time_t now = time(NULL);
-        // A timestamp without SNTP/RTC synchronization would be misleading.
-        event->occurred_ms = now > 1700000000 ? (int64_t)now*1000 : 0;
+        event->occurred_ms = measured_ms;
     }
     if (changed) save_events();
     xSemaphoreGive(lock);
@@ -127,6 +132,9 @@ esp_err_t cloud_configure(const char *json)
         }
     }
     xSemaphoreGive(lock);
+    cJSON *utc = cJSON_GetObjectItemCaseSensitive(root, "utcMs");
+    if (err == ESP_OK && cJSON_IsNumber(utc) && utc->valuedouble > 0 && utc->valuedouble < 4102444800000.0)
+        node_clock_from_phone((int64_t)utc->valuedouble);
     cJSON_Delete(root);
     return err;
 }
@@ -137,6 +145,7 @@ void cloud_status(uint8_t result[4])
     if (!initialized) { result[1]=8; return; }
     xSemaphoreTake(lock,portMAX_DELAY);
     result[1] = (configured?1:0) | (wifi_ready?2:0) | (cloud_ready?4:0) | (storage_failed?8:0);
+    result[1] |= node_clock_flags();
     result[2] = outbox.count;
     result[3] = outbox.lost > 255 ? 255 : outbox.lost;
     xSemaphoreGive(lock);
@@ -162,6 +171,23 @@ static esp_err_t http_event(esp_http_client_event_t *event)
     return ESP_OK;
 }
 
+#ifdef VKR_BENCH_TLS
+static bool is_bench_address(const char *url)
+{
+    char host[16];
+    if (strncmp(url, "https://", 8) != 0) return false;
+    size_t n = strcspn(url + 8, ":/");
+    if (!n || n >= sizeof(host)) return false;
+    memcpy(host, url + 8, n);
+    host[n] = 0;
+    ip4_addr_t ip;
+    if (!ip4addr_aton(host, &ip)) return false;
+    unsigned first = ip4_addr1(&ip), second = ip4_addr2(&ip);
+    return first == 10 || (first == 172 && second >= 16 && second <= 31) ||
+           (first == 192 && second == 168);
+}
+#endif
+
 static cJSON *exchange(const node_config_t *cfg, cJSON *payload)
 {
     char url[256], authorization[80];
@@ -174,6 +200,13 @@ static cJSON *exchange(const node_config_t *cfg, cJSON *payload)
         .user_data=&response, .disable_auto_redirect=true,
         .buffer_size=1024, .buffer_size_tx=1024,
     };
+#ifdef VKR_BENCH_TLS
+    if (is_bench_address(cfg->url)) {
+        extern const char bench_ca[] asm("_binary_bench_ca_start");
+        settings.crt_bundle_attach = NULL;
+        settings.cert_pem = bench_ca;
+    }
+#endif
     esp_http_client_handle_t client=esp_http_client_init(&settings);
     if (!client) return NULL;
     char *body=cJSON_PrintUnformatted(payload);
@@ -194,6 +227,7 @@ static void cloud_task(void *arg)
     int64_t lease_until=0, last_command=0;
     const char *last_status="APPLIED";
     bool wifi_started=false;
+    bool server_supports_time = false;
     unsigned retry_seconds=3;
     while (1) {
         node_config_t cfg;
@@ -215,6 +249,7 @@ static void cloud_task(void *arg)
             wifi_started=err==ESP_OK;
             if (wifi_started) esp_wifi_connect();
             ready=false; lease_until=0; last_command=0;
+            server_supports_time = false;
         }
         if (!ready) {
             if (wifi_started) esp_wifi_connect();
@@ -229,6 +264,10 @@ static void cloud_task(void *arg)
             char hex[37];
             for (int i=0;i<18;i++) snprintf(hex+2*i,3,"%02x",latest[i]);
             cJSON_AddStringToObject(request,"packet",hex);
+            if (server_supports_time) {
+                if (measured_ms) cJSON_AddNumberToObject(request, "measuredAt", measured_ms);
+                cJSON_AddStringToObject(request, "timeSource", sample_clock);
+            }
         }
         cJSON_AddNumberToObject(request,"lostAlerts",outbox.lost);
         for (unsigned i=0;i<outbox.count && i<8;i++) {
@@ -268,6 +307,10 @@ static void cloud_task(void *arg)
         }
         xSemaphoreGive(lock);
         if (ok) {
+            cJSON *utc = cJSON_GetObjectItemCaseSensitive(reply, "serverTime");
+            server_supports_time = cJSON_IsNumber(utc);
+            if (cJSON_IsNumber(utc) && utc->valuedouble > 0 && utc->valuedouble < 4102444800000.0)
+                node_clock_from_server((int64_t)utc->valuedouble, request_duration);
             cJSON *lease=cJSON_GetObjectItem(reply,"leaseMs");
             double ms=cJSON_IsNumber(lease)?lease->valuedouble:0;
             if(ms<0 || ms>15000) ms=0;
@@ -285,7 +328,8 @@ static void cloud_task(void *arg)
             retry_seconds=3;
         } else {
             lease_until=0;
-            retry_seconds=retry_seconds<30?retry_seconds*2:30;
+            server_supports_time = false;
+            retry_seconds = retry_seconds < 15 ? retry_seconds * 2 : 30;
         }
         cJSON_Delete(reply);
         vTaskDelay(pdMS_TO_TICKS(retry_seconds*1000));

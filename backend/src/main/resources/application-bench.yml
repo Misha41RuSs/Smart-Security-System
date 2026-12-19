@@ -1,0 +1,5 @@
+server:
+  ssl:
+    enabled: true
+    certificate: file:/run/bench/server.pem
+    certificate-private-key: file:/run/bench/server.key

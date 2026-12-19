@@ -2,6 +2,10 @@
 
 Flutter-клиент подключается по BLE к выбранной ESP32. ESP32-SS управляет охраной и сиреной, ESP32-CL передаёт климатическую телеметрию. Для перехода к другой плате нажми «Отключиться», затем «Найти ESP32». Каждая плата имеет собственный PIN и ключи сопряжения.
 
+## Время и локальный сервер
+
+В [режиме стенда](../docs/bench.md) для частного IPv4-адреса без схемы приложение подставляет HTTPS и порт 8443. При сохранении настроек по BLE передаётся UTC телефона. Экран Wi-Fi показывает последнюю проверку DS3231. В карточке устройства при наличии временной метки отображаются источник часов, момент формирования пакета на плате и время приёма на сервере.
+
 ## Облако и Wi-Fi
 
 Кнопка облака в верхнем углу открывает вход в аккаунт и список устройств. Адрес сервера задаётся в assets/cloud.json или вводится на экране входа; требуется HTTPS, например https://home.example.ru:8443. Токен сессии хранится в памяти, после перезапуска приложения нужен повторный вход.
@@ -14,13 +18,13 @@ Flutter-клиент подключается по BLE к выбранной ESP
 
 Подключи AHT20+BMP280 ко второй плате. SDA идёт на GPIO21, SCL на GPIO22, питание на 3V3 и GND. Вторая плата опрашивает модуль примерно раз в две секунды и передаёт показания через общий сервис GATT. Экран приложения определяется флагом роли в пакете, включая ситуацию, когда датчик временно отключён.
 
-Сборка использует отдельную точку входа `climate_main.c` и общий драйвер `climate.c`. Из каталога `firmware` в PowerShell ESP-IDF выполни следующую команду, заменив COM4 портом второй платы.
+Сборка использует отдельную точку входа `main/nodes/climate.c` и общий драйвер `main/sensors/climate.c`. Из каталога `firmware` в PowerShell ESP-IDF выполни следующую команду, заменив COM4 портом второй платы.
 
 ```powershell
-idf.py -B build/cloud-climate -D SECURITY_CLIMATE_NODE=ON -D "SDKCONFIG=$PWD/build/cloud-climate/sdkconfig" -p COM4 flash monitor
+idf.py -B build/vkr-climate -D SECURITY_CLIMATE_NODE=ON -D "SDKCONFIG=$PWD/build/vkr-climate/sdkconfig" -p COM4 flash monitor
 ```
 
-Профиль первой платы собирается с `SECURITY_CLIMATE_NODE=OFF` (значение по умолчанию) в отдельном каталоге `build/cloud-security`. Убедись, что выбран порт нужной платы. Перед записью закрой Serial Monitor.
+Профиль первой платы собирается с `SECURITY_CLIMATE_NODE=OFF` (значение по умолчанию) в отдельном каталоге `build/vkr-security`. Убедись, что выбран порт нужной платы. Перед записью закрой Serial Monitor.
 
 На Mac после получения изменений выполни из каталога `mobile` команды `flutter pub get` и `flutter run --release`. Выбери ESP32-CL и введи PIN из её Serial Monitor. Старый образ ESP32-SS поддерживает прежнее BLE-управление; для Wi-Fi/облака обе платы нужно обновить по [инструкции прошивки](../firmware/README.md). Новые каталоги сборки нужны для применения таблицы разделов и настроек памяти.
 
@@ -29,7 +33,7 @@ idf.py -B build/cloud-climate -D SECURITY_CLIMATE_NODE=ON -D "SDKCONFIG=$PWD/bui
 1. Открой терминал ESP-IDF 5.5 в Windows. В каталоге `firmware` собери и прошей первую ESP32, подставив её COM-порт. Отдельный `sdkconfig` применит настройки NimBLE из `sdkconfig.defaults`, даже если в каталоге уже есть старая конфигурация.
 
    ```powershell
-   idf.py -B build/cloud-security -D SECURITY_CLIMATE_NODE=OFF -D "SDKCONFIG=$PWD/build/cloud-security/sdkconfig" -p COM3 flash monitor
+   idf.py -B build/vkr-security -D SECURITY_CLIMATE_NODE=OFF -D "SDKCONFIG=$PWD/build/vkr-security/sdkconfig" -p COM3 flash monitor
    ```
 
 2. На Mac открой каталог `mobile` после клонирования репозитория. Подключи физический iPhone, укажи команду подписи для Runner в Xcode и выбери iPhone при запуске. [Настройка iOS для Flutter](https://docs.flutter.dev/platform-integration/ios/setup)

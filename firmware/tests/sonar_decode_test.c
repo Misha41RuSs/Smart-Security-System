@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../main/sonar_decode.h"
+#include "../main/sensors/sonar_decode.h"
 
 static uint32_t symbol(unsigned duration0, unsigned level0, unsigned duration1, unsigned level1)
 {
