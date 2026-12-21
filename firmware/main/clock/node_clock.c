@@ -108,8 +108,18 @@ static bool probe_rtc(void)
 static bool read_time(int64_t *seconds)
 {
     uint8_t regs[7], flags[2];
-    return read_regs(0, regs, sizeof(regs)) && read_regs(RTC_CONTROL, flags, 2) &&
-           !(flags[0] & RTC_EOSC) && !(flags[1] & RTC_OSF) && ds3231_decode(regs, seconds);
+    if (!read_regs(0, regs, sizeof(regs)) || !read_regs(RTC_CONTROL, flags, 2)) {
+        ESP_LOGW(TAG, "DS3231 register read failed");
+        return false;
+    }
+    // A clock may be ticking even when the calendar has not been set yet.
+    static unsigned samples;
+    if (samples < 3) {
+        ESP_LOGI(TAG, "DS3231 seconds(BCD)=0x%02x OSF=%d EOSC=%d", regs[0],
+                 !!(flags[1] & RTC_OSF), !!(flags[0] & RTC_EOSC));
+        samples++;
+    }
+    return !(flags[0] & RTC_EOSC) && !(flags[1] & RTC_OSF) && ds3231_decode(regs, seconds);
 }
 
 static bool write_time(int64_t seconds)
@@ -134,7 +144,13 @@ void node_clock_service(void)
     int64_t now = esp_timer_get_time();
     if (!sync && now < next_check_us) return;
     next_check_us = now + 30000000;
+    static int previous_presence = -1;
     bool present = probe_rtc();
+    if (previous_presence != (int)present) {
+        previous_presence = present;
+        if (present) ESP_LOGI(TAG, "DS3231 detected at 0x68");
+        else ESP_LOGW(TAG, "DS3231 no response at 0x68");
+    }
     int64_t seconds = 0;
     bool valid = present && read_time(&seconds);
     int current = atomic_load(&source);
@@ -153,9 +169,33 @@ void node_clock_service(void)
 
 void node_clock_start(i2c_master_bus_handle_t sensor_bus)
 {
+#ifdef VKR_SEPARATE_RTC
+    (void)sensor_bus;
+    const i2c_master_bus_config_t cfg = {
+        .i2c_port = I2C_NUM_1,
+#ifdef SECURITY_CLIMATE_NODE
+        .sda_io_num = GPIO_NUM_14,
+        .scl_io_num = GPIO_NUM_13,
+#else
+        .sda_io_num = GPIO_NUM_19,
+        .scl_io_num = GPIO_NUM_23,
+#endif
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    ESP_LOGI(TAG, "DS3231 I2C1 SDA=%d SCL=%d", cfg.sda_io_num, cfg.scl_io_num);
+    esp_err_t err = i2c_new_master_bus(&cfg, &bus);
+    if (err != ESP_OK) {
+        bus = NULL;
+        ESP_LOGE(TAG, "DS3231 bus init failed: %s", esp_err_to_name(err));
+    }
+#else
+    ESP_LOGI(TAG, "DS3231 shared I2C0 SDA=21 SCL=22");
     bus = sensor_bus;
+#endif
     sync_lock = xSemaphoreCreateMutex();
     node_clock_service();
-    if (!atomic_load(&rtc_ok))
-        ESP_LOGW(TAG, "DS3231 missing or time invalid; waiting for BLE/SNTP");
+    if (rtc && !atomic_load(&rtc_ok))
+        ESP_LOGW(TAG, "DS3231 time invalid or unreadable; waiting for BLE/SNTP/server");
 }

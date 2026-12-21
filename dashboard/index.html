@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IoT Lab · Мониторинг сети</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script defer src="model.js"></script><script defer src="icons.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+<header><div class="top wrap">
+<div class="brand"><svg viewBox="0 0 40 40" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linejoin="round"><path d="m20 3 15 8.5v17L20 37 5 28.5v-17Z"/><path d="m5 11.5 15 9 15-9M20 20v17M12 16l8-5 8 5"/><circle cx="20" cy="20" r="3" fill="currentColor"/></svg>IoT<span>Lab</span></div>
+<nav aria-label="Режим работы"><button data-mode="live"><i data-icon="signal"></i>Реальный стенд</button><button data-mode="sim"><i data-icon="box"></i>Имитация</button></nav>
+<div class="topright"><span id="status"></span><span id="clock"></span><button class="small" id="help" title="Как работает стенд" aria-label="Справка"><i data-icon="help"></i></button></div>
+</div></header>
+<main class="wrap">
+<section class="toolbar">
+<h1 id="title">Мониторинг сети</h1>
+<div class="actions">
+<div id="liveactions"><button id="listen"><i data-icon="plug"></i>Освободить порты</button></div>
+<div id="simactions" hidden>
+<label>Узлы <select id="scale" aria-label="Число узлов"><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option><option>64</option></select></label>
+<select id="speed" aria-label="Скорость имитации"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select>
+<button id="pause"></button><button id="reset" title="Сбросить имитацию" aria-label="Сбросить имитацию"><i data-icon="reset"></i></button>
+</div>
+<button id="save" title="Скачать сводку и журнал в JSON"><i data-icon="export"></i><span>Экспорт</span></button>
+</div>
+</section>
+<div id="subnav" role="group" aria-label="Подрежим имитации" hidden>
+<button data-sub="sim"><i data-icon="board"></i>Узлы <span>2–64</span></button>
+<button data-sub="fleet"><i data-icon="network"></i>Группы <span>32–1024</span></button>
+<button data-sub="compare"><i data-icon="pulse"></i>Сравнение <span>10 масштабов</span></button>
+</div>
+<section id="trialPanel" hidden>
+<div class="panel parameters">
+  <label>Сценарий<select id="fault"></select></label>
+  <label>Интервал воздействия<select id="duration"><option value="30">30 с</option><option value="60">60 с</option><option value="120">120 с</option><option value="300" selected>300 с</option><option value="900">900 с</option></select></label>
+  <label>Выгрузка L → C<select id="capacity"></select></label>
+  <button id="csv"><i data-icon="export"></i>Таблица CSV</button>
+</div>
+<div class="trialrow">
+ <section class="panel bars"><div class="paneltop"><h2>Зависимость от размера сети</h2>
+  <select id="measure" aria-label="Показатель для сравнения"><option value="archivePct">Архив за 120 с, %</option><option value="alarmPct">Тревоги за 15 с, %</option><option value="peakLocal">Пик очереди L</option><option value="peakSource">Пик очередей ESP32</option><option value="lost">Потери записей</option></select></div>
+  <div class="comparelegend" id="barlegend"></div>
+  <div id="barplot"></div>
+  <div id="insight" aria-live="polite"></div>
+ </section>
+ <section class="panel outcome"><div class="paneltop"><h2>Разбор опыта</h2><select id="focusSize" aria-label="Размер сети для разбора"></select></div>
+  <div id="breakdown"></div>
+ </section>
+</div>
+<section class="panel report"><div class="paneltop"><h2>Результаты моделирования</h2><button class="flat" id="method">Методика <i data-icon="help"></i></button></div><div class="scroll"><table id="report"></table></div></section>
+</section>
+<div id="observation">
+<div id="banner" hidden></div>
+<section id="metrics" aria-label="Состояние сети"></section>
+<div class="rowmain">
+<section class="panel map" id="map">
+<div class="paneltop"><h2 id="diagramTitle">Топология сети</h2><div class="inrow"><span id="mapnote"></span><button class="small" id="expand" title="Развернуть схему" aria-label="Развернуть схему"><i data-icon="zoom"></i></button></div></div>
+<div id="view"><svg aria-label="Схема узлов и маршрутов" id="scheme"></svg></div>
+<div id="legend"></div>
+</section>
+<section class="panel detail">
+<div class="paneltop"><h2 id="sideTitle"></h2><select id="pick" aria-label="Выбрать узел"></select></div>
+<div id="details"></div><div id="groupDetail" hidden></div>
+</section>
+</div>
+<div class="lower">
+<section class="panel chart">
+<div class="paneltop"><h2 id="plotTitle">Поток данных</h2><select id="period" aria-label="Интервал графика"><option value="60">60 сек</option><option value="30">30 сек</option><option value="15">15 сек</option></select></div>
+<div id="plotlegend"></div><div id="plot"></div>
+</section>
+<section class="panel journal">
+<div class="paneltop"><h2>Журнал событий</h2><button class="flat" id="all">Все события <i data-icon="arrow"></i></button></div>
+<div id="log"></div>
+</section>
+</div>
+</div>
+<footer><span id="source"></span><span>ESP32 · DS3231</span></footer>
+</main>
+<dialog id="dialog"><div class="paneltop"><h2 id="dialogTitle"></h2><button id="close" class="small" aria-label="Закрыть"><i data-icon="close"></i></button></div><div id="dialogBody"></div></dialog>
+</body></html>

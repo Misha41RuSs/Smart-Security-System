@@ -10,5 +10,6 @@ void lab_status(uint8_t status[4]);
 bool lab_command(const char *text);
 void peer_ready(uint8_t addr);
 void peer_reset(void);
+bool peer_link_active(void);
 struct ble_gatt_access_ctxt;
 int peer_access(uint16_t conn,uint16_t attr,struct ble_gatt_access_ctxt *ctxt,void *arg);

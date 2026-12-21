@@ -1,4 +1,8 @@
 #include <string.h>
+#include <stdio.h>
+#include <stdatomic.h>
+#include "esp_timer.h"
+#include "node_clock.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "freertos/FreeRTOS.h"
@@ -48,6 +52,7 @@ static const char *TAG = "security_ble";
 static void (*on_command)(security_command_t);
 static uint8_t own_addr_type;
 static uint16_t state_handle;
+static atomic_bool has_gatt_client;
 static uint16_t subscriber = BLE_HS_CONN_HANDLE_NONE;
 static struct ble_npl_callout notify_timer;
 static uint8_t last_notification[STATE_SIZE];
@@ -82,6 +87,21 @@ void security_ble_publish(const security_telemetry_t *reading)
     uint8_t packet[STATE_SIZE];
     encode_state(packet);
     cloud_publish(packet, rising);
+
+    // Non-sensitive observer snapshot. Single producer (one sensor task per role).
+    static int64_t next_status_us;
+    int64_t now = esp_timer_get_time();
+    if (now >= next_status_us) {
+        next_status_us = now + 1000000;
+        uint8_t status[4];
+        cloud_status(status);
+        bool connected = atomic_load(&has_gatt_client);
+#ifdef VKR_LAB
+        connected = connected || peer_link_active();
+#endif
+        printf("IOT STATUS %s %u %u %u %s\n", DEVICE_NAME, (unsigned)status[1],
+               (unsigned)reading->flags, (unsigned)connected, node_clock_source());
+    }
 }
 
 static void encode_state(uint8_t packet[STATE_SIZE])
@@ -254,6 +274,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         if (event->connect.status != 0) {
             advertise();
         } else {
+            atomic_store(&has_gatt_client, true);
 #if !defined(VKR_LAB) || !defined(SECURITY_CLIMATE_NODE)
             int rc = ble_gap_security_initiate(event->connect.conn_handle);
             if (rc != 0 && rc != BLE_HS_EALREADY) {
@@ -263,6 +284,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         }
         break;
     case BLE_GAP_EVENT_DISCONNECT:
+        atomic_store(&has_gatt_client, false);
 #ifdef VKR_LAB
         peer_reset();
 #endif
@@ -329,6 +351,7 @@ static void host_reset(int reason)
 #ifdef VKR_LAB
     peer_reset();
 #endif
+    atomic_store(&has_gatt_client, false);
     ESP_LOGW(TAG, "BLE host reset: %d", reason);
 }
 

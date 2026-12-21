@@ -35,6 +35,7 @@ void peer_release(void) {}
 void peer_reset(void) {
     if(state!=2) {state=0; used=0;}
 }
+bool peer_link_active(void) {return false;} // B sees incoming links through gap_event.
 bool peer_pending(void) {return state==1;}
 int peer_access(uint16_t conn,uint16_t attr,struct ble_gatt_access_ctxt *ctx,void *arg) {
     if(ctx->op==BLE_GATT_ACCESS_OP_READ_CHR) {
@@ -182,6 +183,7 @@ bool peer_exchange(const char *msg,char *out) {
     }
     return false;
 }
+bool peer_link_active(void) {return conn!=BLE_HS_CONN_HANDLE_NONE;}
 bool peer_pending(void) {return false;}
 void peer_serve(bool online) {}
 #endif

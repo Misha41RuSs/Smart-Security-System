@@ -21,6 +21,11 @@ if(SECURITY_CLIMATE_NODE)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE SECURITY_CLIMATE_NODE=1)
 endif()
 
+option(VKR_SEPARATE_RTC "Use I2C1 for DS3231 on the two-board stand" OFF)
+if(VKR_SEPARATE_RTC)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE VKR_SEPARATE_RTC=1)
+endif()
+
 if(VKR_BENCH_CA)
     target_add_binary_data(${COMPONENT_LIB} "${VKR_BENCH_CA}" TEXT RENAME_TO bench_ca)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE VKR_BENCH_TLS=1)
