@@ -15,6 +15,8 @@ class WifiPage extends StatefulWidget {
 }
 
 class _WifiPageState extends State<WifiPage> {
+  static const laboratory = bool.fromEnvironment('VKR_LAB');
+  final labHost = TextEditingController();
   final ssid = TextEditingController();
   final password = TextEditingController();
   final name = TextEditingController();
@@ -38,6 +40,7 @@ class _WifiPageState extends State<WifiPage> {
   @override
   void dispose() {
     timer?.cancel();
+    labHost.dispose();
     ssid.dispose();
     password.dispose();
     name.dispose();
@@ -109,6 +112,8 @@ class _WifiPageState extends State<WifiPage> {
         );
       }
       final config = <String, String>{
+        if (laboratory && labHost.text.trim().isNotEmpty)
+          'labHost': labHost.text.trim(),
         'ssid': ssid.text,
         'password': password.text,
       };
@@ -151,8 +156,9 @@ class _WifiPageState extends State<WifiPage> {
       if (mounted) {
         password.clear();
         setState(
-          () => message =
-              'Настройки сохранены на ESP32. Ожидаем подключения к сети.',
+          () => message = laboratory && labHost.text.trim().isNotEmpty
+              ? 'Адрес стенда сохранён. Перезапусти плату для применения адреса.'
+              : 'Настройки сохранены на ESP32. Ожидаем подключения к сети.',
         );
       }
     } catch (e) {
@@ -219,7 +225,7 @@ class _WifiPageState extends State<WifiPage> {
             'Ошибка памяти или запуска сетевого модуля ESP32. Проверь Serial Monitor и таблицу разделов. Тревоги могут не сохраниться.',
           ),
         if ((status?.lost ?? 0) > 0)
-          Text('Переполнение очереди, потеряно тревог: ${status!.lost}'),
+          Text('Переполнение очереди, потеряно записей: ${status!.lost}'),
         TextField(
           controller: ssid,
           enabled: !busy,
@@ -233,19 +239,31 @@ class _WifiPageState extends State<WifiPage> {
           decoration: const InputDecoration(labelText: 'Пароль Wi-Fi'),
         ),
         const SizedBox(height: 16),
-        SwitchListTile(
-          title: const Text('Привязать к облачному аккаунту'),
-          value: linkCloud,
-          onChanged: busy
-              ? null
-              : (value) async {
-                  setState(() {
-                    linkCloud = value;
-                  });
-                  if (value && cloudSession.signedIn) await loadDevices();
-                },
-        ),
-        if (!linkCloud)
+        if (laboratory)
+          TextField(
+            controller: labHost,
+            enabled: !busy,
+            autocorrect: false,
+            decoration: const InputDecoration(
+              labelText: 'IPv4 стенда ВКР',
+              helperText:
+                  'Например, 172.20.10.2. После смены перезапусти ESP32.',
+            ),
+          ),
+        if (!laboratory)
+          SwitchListTile(
+            title: const Text('Привязать к облачному аккаунту'),
+            value: linkCloud,
+            onChanged: busy
+                ? null
+                : (value) async {
+                    setState(() {
+                      linkCloud = value;
+                    });
+                    if (value && cloudSession.signedIn) await loadDevices();
+                  },
+          ),
+        if (!laboratory && !linkCloud)
           const Text(
             'Можно изменить только Wi-Fi, даже если облако недоступно. Существующая привязка к аккаунту сохранится.',
           ),

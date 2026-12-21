@@ -38,7 +38,7 @@ cat > .bench/server.ext <<EOF
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth
-subjectAltName=IP:$ip
+subjectAltName=IP:$ip${LAB_SAN:-}
 EOF
 openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$ip" \
     -keyout .bench/new.key -out .bench/server.csr

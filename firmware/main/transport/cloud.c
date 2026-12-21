@@ -6,6 +6,9 @@
 #include "lwip/ip4_addr.h"
 #endif
 #include "cloud.h"
+#ifdef VKR_LAB
+#include "lab.h"
+#endif
 #include "cJSON.h"
 #include "esp_crt_bundle.h"
 #include "esp_check.h"
@@ -66,6 +69,11 @@ void cloud_publish(const uint8_t packet[18], uint8_t rising)
     measured_ms = node_clock_now_ms();
     sample_clock = measured_ms ? node_clock_source() : "UNKNOWN";
     have_sample = true;
+#ifdef VKR_LAB
+    xSemaphoreGive(lock);
+    lab_sample(packet,rising);
+    return;
+#endif
     bool changed = false;
     for (int i = 0; i < 3; i++) {
         if (!(rising & alert_bits[i])) continue;
@@ -120,13 +128,30 @@ esp_err_t cloud_configure(const char *json)
         size_t len = strlen(next.url);
         if (len && next.url[len-1]=='/') next.url[len-1]=0;
     }
+#ifdef VKR_LAB
+    char host[16]={0};
+    if(cJSON_HasObjectItem(root,"labHost")) {
+        ip4_addr_t ip;
+        valid=valid && copy_string(root,"labHost",host,sizeof(host),true) && ip4addr_aton(host,&ip);
+        if(valid) {
+            unsigned a=ip4_addr1(&ip),b=ip4_addr2(&ip);
+            valid=(a==10 || (a==172 && b>=16 && b<=31) || (a==192 && b==168));
+        }
+    }
+#endif
     esp_err_t err = ESP_ERR_INVALID_ARG;
     if (valid) {
         err = nvs_set_blob(storage,"config",&next,sizeof(next));
+#ifdef VKR_LAB
+        if(err==ESP_OK && *host) err=nvs_set_str(storage,"labHost",host);
+#endif
         if (err == ESP_OK) err = nvs_commit(storage);
         if (err == ESP_OK) {
             config = next;
             configured = true;
+#ifdef VKR_LAB
+            lab_configured();
+#endif
             reconfigure = true;
             cloud_ready = false;
         }
@@ -146,8 +171,12 @@ void cloud_status(uint8_t result[4])
     xSemaphoreTake(lock,portMAX_DELAY);
     result[1] = (configured?1:0) | (wifi_ready?2:0) | (cloud_ready?4:0) | (storage_failed?8:0);
     result[1] |= node_clock_flags();
+#ifdef VKR_LAB
+    lab_status(result);
+#else
     result[2] = outbox.count;
     result[3] = outbox.lost > 255 ? 255 : outbox.lost;
+#endif
     xSemaphoreGive(lock);
 }
 
@@ -255,6 +284,10 @@ static void cloud_task(void *arg)
             if (wifi_started) esp_wifi_connect();
             vTaskDelay(pdMS_TO_TICKS(3000)); continue;
         }
+#ifdef VKR_LAB
+        // Wi-Fi provisioning stays on authenticated BLE. No unrelated poll traffic during a run.
+        vTaskDelay(pdMS_TO_TICKS(1000)); continue;
+#endif
         if (!cfg.url[0] || !cfg.token[0]) { vTaskDelay(pdMS_TO_TICKS(3000)); continue; }
         cJSON *request=cJSON_CreateObject();
         if (!request) { vTaskDelay(pdMS_TO_TICKS(3000)); continue; }
@@ -365,6 +398,12 @@ esp_err_t cloud_start(void (*handler)(security_command_t))
     esp_sntp_setservername(0,"pool.ntp.org");
     esp_sntp_init();
     if (xTaskCreate(cloud_task,"cloud",8192,NULL,3,NULL)!=pdPASS) return ESP_ERR_NO_MEM;
+#ifdef VKR_LAB
+    static char lab_host[16];
+    size_t host_len=sizeof(lab_host);
+    if(nvs_get_str(storage,"labHost",lab_host,&host_len)!=ESP_OK) lab_host[0]=0;
+    ESP_RETURN_ON_ERROR(lab_start(lab_host,configured),TAG,"laboratory protocol");
+#endif
     initialized=true;
     return ESP_OK;
 }

@@ -12,6 +12,9 @@
 #include "node_clock.h"
 #include "esp_timer.h"
 #include "sonar.h"
+#ifdef VKR_LAB
+#include "lab.h"
+#endif
 #include "esp_adc/adc_oneshot.h"
 #include "esp_log.h"
 #include "security_ble.h"
@@ -261,6 +264,9 @@ static void uart_task(void *arg)
         int len = uart_read_bytes(EX_UART_NUM, data, BUF_SIZE - 1, 20 / portTICK_PERIOD_MS);
         if (len > 0) {
             data[len] = '\0';
+#ifdef VKR_LAB
+            if (lab_command((const char *)data)) continue;
+#endif
             // Парсим команды ARM / DISARM / DIST / LIGHT / TEMP / POLICE / NOPOLICE
             if (strncmp((char *)data, "DISARM", 6) == 0) {
                 apply_security_command(SECURITY_DISARM);
@@ -306,7 +312,11 @@ void app_main(void)
     if (cloud_err != ESP_OK) {
         ESP_LOGE("cloud", "Cloud disabled, local control remains available: %s", esp_err_to_name(cloud_err));
     }
+#ifdef VKR_LAB
+    xTaskCreate(sensor_task, "sensor_task", 5120, NULL, 5, NULL);
+#else
     xTaskCreate(sensor_task, "sensor_task", 4096, NULL, 5, NULL);
+#endif
     xTaskCreate(uart_task, "uart_task", 4096, NULL, 5, NULL);
     if (bus) ESP_ERROR_CHECK(climate_start(bus, update_climate));
     esp_err_t err = security_ble_start(apply_security_command);

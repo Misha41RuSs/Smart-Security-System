@@ -1,1 +1,4 @@
 bench.sh text eol=lf
+lab.sh text eol=lf
+lab/acl text eol=lf
+lab/mosquitto.conf text eol=lf

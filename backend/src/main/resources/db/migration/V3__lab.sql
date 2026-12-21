@@ -1,0 +1,17 @@
+CREATE TABLE lab_record (
+ src VARCHAR(8) NOT NULL, eid CHAR(32) NOT NULL, payload VARCHAR(160) NOT NULL,
+ kind VARCHAR(12) NOT NULL, route VARCHAR(8) NOT NULL, seen BIGINT NOT NULL,
+ confirmed BIGINT, attempts INTEGER NOT NULL DEFAULT 1,
+ PRIMARY KEY(src,eid)
+);
+CREATE TABLE lab_conflict (
+ src VARCHAR(8) NOT NULL, eid CHAR(32) NOT NULL, payload VARCHAR(160) NOT NULL,
+ seen BIGINT NOT NULL, PRIMARY KEY(src,eid,payload)
+);
+CREATE TABLE lab_spool (
+ signature CHAR(64) PRIMARY KEY, envelope VARCHAR(2048) NOT NULL,
+ enqueued BIGINT NOT NULL, state VARCHAR(12) NOT NULL
+);
+CREATE TABLE lab_session (
+ src VARCHAR(8) PRIMARY KEY, boot BIGINT NOT NULL, seq BIGINT NOT NULL, active BOOLEAN NOT NULL
+);

@@ -2,3 +2,6 @@ target
 .env
 .idea
 .bench/
+.bench-venv/
+runs/
+**/__pycache__/

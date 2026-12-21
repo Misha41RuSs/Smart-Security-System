@@ -1,0 +1,5 @@
+pattern write vkr/in/%u
+pattern read vkr/ack/%u
+user bridge
+topic read vkr/in/+
+topic write vkr/ack/+

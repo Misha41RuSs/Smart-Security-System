@@ -38,7 +38,7 @@ esp_err_t sonar_init(int trigger_gpio, int echo_gpio)
         .gpio_num = trigger_gpio, .clk_src = RMT_CLK_SRC_DEFAULT,
         .resolution_hz = 1000000, .mem_block_symbols = 64, .trans_queue_depth = 1,
     };
-    rmt_copy_encoder_config_t copy_config = {0};
+    rmt_copy_encoder_config_t copy_config = {};
     rmt_rx_event_callbacks_t callbacks = {.on_recv_done = receive_done};
     bool rx_enabled = false;
     esp_err_t err = rmt_new_rx_channel(&rx_config, &rx);

@@ -1,0 +1,83 @@
+name: vkr-lab
+x-db: &database
+  image: postgres:17
+  environment:
+    POSTGRES_DB: security
+    POSTGRES_USER: security
+    POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+  healthcheck:
+    test: ["CMD-SHELL","pg_isready -U security -d security"]
+    interval: 3s
+    timeout: 2s
+    retries: 30
+  restart: unless-stopped
+x-vars: &vars
+  SPRING_PROFILES_ACTIVE: bench,lab
+  SERVER_PORT: 8443
+  DB_PASSWORD: ${DB_PASSWORD}
+  LAB_ADMIN: ${LAB_ADMIN:?}
+  LAB_KEYS: ${LAB_KEYS:?}
+  LAB_CA: /run/ca.pem
+x-app: &app
+  build: .
+  user: "${BENCH_UID:?}"
+  volumes:
+    - ./.bench/leaf:/run/bench:ro
+    - ./.bench/ca.pem:/run/ca.pem:ro
+  restart: unless-stopped
+services:
+  db-c:
+    <<: *database
+    volumes: ["cloud-db:/var/lib/postgresql/data"]
+  db-l:
+    <<: *database
+    volumes: ["local-db:/var/lib/postgresql/data"]
+  cloud:
+    <<: *app
+    environment:
+      <<: *vars
+      DB_URL: jdbc:postgresql://db-c:5432/security
+      LAB_ROLE: C
+    ports: ["${BENCH_IP:?}:8443:8443"]
+    depends_on:
+      db-c: {condition: service_healthy}
+  local:
+    <<: *app
+    environment:
+      <<: *vars
+      DB_URL: jdbc:postgresql://db-l:5432/security
+      LAB_ROLE: L
+      LAB_CLOUD: https://cloud:8443/lab/frame
+    ports: ["${BENCH_IP}:8444:8443"]
+    depends_on:
+      db-l: {condition: service_healthy}
+  broker:
+    profiles: [mqtt]
+    image: eclipse-mosquitto:2
+    user: "${BENCH_UID}"
+    entrypoint: ["/bin/sh","-ec","cp /run/users /tmp/passwd && chmod 600 /tmp/passwd && mosquitto_passwd -U /tmp/passwd && exec mosquitto -c /run/mosquitto.conf"]
+    volumes:
+      - ./.bench/leaf:/run/bench:ro
+      - ./.bench/users:/run/users:ro
+      - ./lab/mosquitto.conf:/run/mosquitto.conf:ro
+      - ./lab/acl:/run/acl:ro
+    ports: ["${BENCH_IP}:8883:8883"]
+    restart: unless-stopped
+  bridge:
+    profiles: [mqtt]
+    build: ./lab
+    environment:
+      BRIDGE_PASSWORD: ${BRIDGE_PASSWORD}
+    volumes: ["./.bench/ca.pem:/run/ca.pem:ro"]
+    depends_on: [broker,cloud]
+    restart: unless-stopped
+  plain:
+    profiles: [plain]
+    build: ./lab
+    command: ["plain"]
+    volumes: ["./.bench/ca.pem:/run/ca.pem:ro"]
+    ports: ["${BENCH_IP}:8080:8080","${BENCH_IP}:8081:8081"]
+    depends_on: [cloud,local]
+volumes:
+  cloud-db:
+  local-db:

@@ -84,3 +84,6 @@ backend/.idea/
 backend/*.iml
 .vscode/
 backend/.bench/
+backend/runs/
+**/lab_config.h
+backend/.bench-venv/

@@ -22,7 +22,12 @@
 #define STATE_SIZE 18
 #define NOTIFY_INTERVAL_MS 100
 // Increment whenever GATT services/characteristics or their handles change.
+#ifdef VKR_LAB
+#include "lab.h"
+#define GATT_SCHEMA_VERSION 3
+#else
 #define GATT_SCHEMA_VERSION 2
+#endif
 
 // UUID: d91fc001/2/3-cc92-4e99-9c67-2f7396311bce. NimBLE expects little endian.
 #define SECURITY_UUID(id) BLE_UUID128_INIT(0xce, 0x1b, 0x31, 0x96, 0x73, 0x2f, 0x67, 0x9c, \
@@ -32,6 +37,9 @@ static const ble_uuid128_t command_uuid = SECURITY_UUID(0x02);
 static const ble_uuid128_t state_uuid = SECURITY_UUID(0x03);
 static const ble_uuid128_t config_uuid = SECURITY_UUID(0x04);
 static const ble_uuid128_t network_uuid = SECURITY_UUID(0x05);
+#if defined(VKR_LAB) && defined(SECURITY_CLIMATE_NODE)
+static const ble_uuid128_t relay_uuid = SECURITY_UUID(0x06);
+#endif
 static char config_buffer[1024];
 static size_t config_length;
 static bool config_started;
@@ -181,6 +189,11 @@ static const struct ble_gatt_svc_def services[] = {
                 .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_AUTHEN,
                 .min_key_size = 16,
             },
+#if defined(VKR_LAB) && defined(SECURITY_CLIMATE_NODE)
+            // Peer payloads use application-layer authenticated encryption.
+            {.uuid=&relay_uuid.u, .access_cb=peer_access,
+             .flags=BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_READ},
+#endif
             {0},
         },
     },
@@ -241,13 +254,18 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         if (event->connect.status != 0) {
             advertise();
         } else {
+#if !defined(VKR_LAB) || !defined(SECURITY_CLIMATE_NODE)
             int rc = ble_gap_security_initiate(event->connect.conn_handle);
             if (rc != 0 && rc != BLE_HS_EALREADY) {
                 ESP_LOGW(TAG, "Security request failed: %d", rc);
             }
+#endif
         }
         break;
     case BLE_GAP_EVENT_DISCONNECT:
+#ifdef VKR_LAB
+        peer_reset();
+#endif
         memset(config_buffer,0,sizeof(config_buffer)); config_length=0; config_started=false;
         subscriber = BLE_HS_CONN_HANDLE_NONE;
         ble_npl_callout_stop(&notify_timer);
@@ -299,10 +317,18 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     return 0;
 }
 
+#ifdef VKR_LAB
+void phone_advertise(void) {
+    if(!ble_gap_adv_active()) advertise();
+}
+#endif
 static void host_reset(int reason)
 {
     subscriber = BLE_HS_CONN_HANDLE_NONE;
     ble_npl_callout_stop(&notify_timer);
+#ifdef VKR_LAB
+    peer_reset();
+#endif
     ESP_LOGW(TAG, "BLE host reset: %d", reason);
 }
 
@@ -314,6 +340,9 @@ static void host_sync(void)
         // older firmware. NimBLE queues the indication for disconnected peers.
         // Repeat on every boot: the pending flag survives in NVS, but NimBLE's
         // Service Changed handle range is RAM-only and must be set again.
+#ifdef VKR_LAB
+        peer_ready(own_addr_type);
+#endif
         ble_svc_gatt_changed(1, UINT16_MAX);
         ESP_LOGI(TAG, "%s GATT schema %u ready, Wi-Fi config/status: c004/c005",
                  DEVICE_NAME, GATT_SCHEMA_VERSION);
