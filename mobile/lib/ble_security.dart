@@ -27,6 +27,7 @@ class BleSecurity extends ChangeNotifier {
   Timer? _scanTimeout;
   Timer? _updateTimeout;
   int _session = 0;
+  int get session => _session;
   bool _disposed = false;
   bool _scanning = false;
   bool _ready = false;

@@ -38,6 +38,7 @@ void peer_reset(void) {
 bool peer_link_active(void) {return false;} // B sees incoming links through gap_event.
 bool peer_pending(void) {return state==1;}
 int peer_access(uint16_t conn,uint16_t attr,struct ble_gatt_access_ctxt *ctx,void *arg) {
+    if(!RELAY_ENABLED) return BLE_ATT_ERR_UNLIKELY;
     if(ctx->op==BLE_GATT_ACCESS_OP_READ_CHR) {
         const char *s=state==3?answer:"-";
         return os_mbuf_append(ctx->om,s,strlen(s))?BLE_ATT_ERR_INSUFFICIENT_RES:0;
@@ -128,6 +129,10 @@ static int peer_gap(struct ble_gap_event *e,void *arg) {
     return 0;
 }
 void peer_prepare(void) {
+#ifdef VKR_UNIFIED
+    // Allow reconfiguration after a network move even when A cannot reach C.
+    if(lab_now()<12000) return;
+#endif
     if(!synced || connecting || conn!=BLE_HS_CONN_HANDLE_NONE || !ble_gap_adv_active()) return;
     if(ble_gap_adv_stop()) return;
     connecting=true;

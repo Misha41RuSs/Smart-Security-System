@@ -7,6 +7,7 @@ esp_err_t lab_start(const char *host,bool configured);
 void lab_configured(void);
 void lab_sample(const uint8_t packet[18],uint8_t rising);
 void lab_status(uint8_t status[4]);
+uint8_t lab_recent_reserve(void);
 bool lab_command(const char *text);
 void peer_ready(uint8_t addr);
 void peer_reset(void);

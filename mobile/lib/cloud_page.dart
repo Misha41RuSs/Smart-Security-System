@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'cloud_api.dart';
 import 'security_protocol.dart';
+import 'stand_profile.dart';
 
 class CloudPage extends StatefulWidget {
   const CloudPage({super.key});
@@ -12,6 +13,28 @@ class CloudPage extends StatefulWidget {
 }
 
 class _CloudPageState extends State<CloudPage> {
+  StandProfile? localProfile;
+
+  Future<void> importAccount() async {
+    try {
+      final profile = await StandProfile.pick('account');
+      if (!mounted || profile == null) return;
+      setState(() {
+        localProfile = profile;
+        address.text = profile.host;
+        message = 'Сертификат Mac загружен для этой сессии. Проверь адрес перед входом.';
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => message = e is FormatException
+              ? e.message
+              : 'Не удалось открыть профиль.',
+        );
+      }
+    }
+  }
+
   final address = TextEditingController();
   final email = TextEditingController();
   final password = TextEditingController();
@@ -62,6 +85,7 @@ class _CloudPageState extends State<CloudPage> {
         email.text,
         password.text,
         register: register,
+        profile: localProfile,
       );
       if (mounted) {
         password.clear();
@@ -87,6 +111,21 @@ class _CloudPageState extends State<CloudPage> {
             'Войди для удалённого просмотра и управления. Локальное подключение по Bluetooth работает отдельно.',
           ),
           const SizedBox(height: 16),
+          TextButton.icon(
+            icon: const Icon(Icons.folder_open),
+            onPressed: busy ? null : importAccount,
+            label: const Text('Локальный сервер · открыть account.json'),
+          ),
+          if (localProfile != null)
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() {
+                      localProfile = null;
+                      message = null;
+                    }),
+              child: const Text('Использовать системные сертификаты'),
+            ),
           TextField(
             controller: address,
             decoration: const InputDecoration(

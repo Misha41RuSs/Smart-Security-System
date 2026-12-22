@@ -50,6 +50,12 @@ class LabApiTest {
         assertThrows(ResponseStatusException.class,()->api.receive(w.wrap("B",w.wrap("B",raw))));
         api.receive(w.wrap("B",raw));
         assertEquals("B",api.records(ADMIN,0,0,false).getFirst().get("route"));
+        var status=api.status(ADMIN);
+        assertEquals(1L,status.get("count"));
+        var summary=(LabApi.NodeSummary)((java.util.List<?>)status.get("nodes")).getFirst();
+        assertEquals("A",summary.source());
+        assertEquals(1,summary.confirmed());
+        assertNotNull(summary.lastConfirmedMs());
         assertThrows(ResponseStatusException.class,()->api.status("bad"));
     }
     @Test void localReceiptIsNotCloudReceipt() {

@@ -5,7 +5,11 @@
 #include "freertos/queue.h"
 #include <string.h>
 #include <stdio.h>
+#ifdef VKR_UNIFIED
+#define ca profile.ca
+#else
 extern const char ca[] asm("_binary_bench_ca_start");
+#endif
 
 typedef struct { char *bytes; size_t n; } response_t;
 static esp_err_t read_body(esp_http_client_event_t *ev) {
@@ -67,8 +71,12 @@ bool network_init(const char *host) {
 #else
     const char *scheme="https"; int port=8443;
 #endif
+    const char *local=host;
+#ifdef VKR_UNIFIED
+    local=profile.backup;
+#endif
     for(int i=0;i<2;i++)
-        snprintf(endpoint[i],sizeof(endpoint[i]),"%s://%s:%d/lab/frame",scheme,host,port+i);
+        snprintf(endpoint[i],sizeof(endpoint[i]),"%s://%s:%d/lab/frame",scheme,i?local:host,port+i);
 #ifdef VKR_MQTT
     esp_mqtt_client_config_t cfg={
 #ifdef VKR_PLAIN_TEST

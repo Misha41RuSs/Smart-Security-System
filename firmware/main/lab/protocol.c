@@ -162,6 +162,16 @@ static int prepare(char target,char mode) {
     if(n<0 || !sign_text(frame,sizeof(frame))) return -1;
     return n;
 }
+// A successful probe is not a delivery. Expose recent data receipts only.
+static int64_t last_receipt;
+static char last_route;
+uint8_t lab_recent_reserve(void) {
+    if(!enabled) return 0;
+    xSemaphoreTake(mutex,portMAX_DELAY);
+    char route=lab_now()-last_receipt<=10000 ? last_route : 0;
+    xSemaphoreGive(mutex);
+    return route=='B'?64:route=='L'?128:0;
+}
 static bool send_batch(char route,char mode) {
     char target=route=='B'?'C':route;
     int n=prepare(target,mode);
@@ -190,7 +200,11 @@ static bool send_batch(char route,char mode) {
         if(nvs_erase_key(store,k)!=ESP_OK || nvs_commit(store)!=ESP_OK) {invalid=true; continue;}
         slots[slot]=(index_t){0};
         count[slot>=LAB_ALERTS]--;
-        if(!(flags&(1<<i))) printf("VKR ACK " SOURCE " %s %c %lld\n",id,route,lab_now());
+        if(!(flags&(1<<i))) {
+            last_receipt=lab_now();
+            last_route=route;
+            printf("VKR ACK " SOURCE " %s %c %lld\n",id,route,last_receipt);
+        }
     }
     xSemaphoreGive(mutex);
     return true;
@@ -199,15 +213,15 @@ static bool send_batch(char route,char mode) {
 // The timer continues to close observation windows while a socket call is blocked.
 static void controller(void *arg) {
     path_t path={0};
-    int64_t next=lab_now()+500,deadline=0,sample=next+4500;
+    int64_t next=lab_now()+500,deadline=0,sample=next+SAMPLE_MS-500;
     unsigned current=0;
     for(;;) {
         int64_t now=lab_now();
         if(deadline && now>=deadline) {
             bool good=answered==current;
             path_observe(&path,good);
-            direct_ok=good; reserve=path.backup && !direct_only;
-            if(path.misses==1 && !direct_only) prepare_link=current;
+            direct_ok=good; reserve=path.backup && !direct_only && (RELAY_ENABLED || LOCAL_ENABLED);
+            if(RELAY_ENABLED && path.misses==1 && !direct_only) prepare_link=current;
             printf("VKR PATH " SOURCE " %lld %u %d %u %d\n",now,current,good,path.misses,(int)reserve);
             deadline=0;
         }
@@ -218,8 +232,8 @@ static void controller(void *arg) {
         xSemaphoreTake(mutex,portMAX_DELAY);
         if(have && now>=sample) {
             if(sample_on) capture(0);
-            sample+=5000;
-            if(sample<now) sample=now+5000;
+            sample+=SAMPLE_MS;
+            if(sample<now) sample=now+SAMPLE_MS;
             nvs_stats_t stats={0};
             nvs_get_stats("cloud",&stats);
             printf("VKR Q " SOURCE " %lld %d %d %lu %u %u %u %u %d\n",now,count[0],count[1],
@@ -244,7 +258,7 @@ static void worker(void *arg) {
         if(prepare_link!=prepared && !isolated && !direct_only) {
             prepared=prepare_link;peer_prepare();
         }
-        if(!isolated && !direct_only && peer_pending()) peer_serve(lab_now()-good_at<=LAB_PERIOD);
+        if(RELAY_ENABLED && !isolated && !direct_only && peer_pending()) peer_serve(lab_now()-good_at<=LAB_PERIOD);
         unsigned round=issued;
         bool backup=reserve && !direct_only;
         bool just_failed=backup && !last_backup;
@@ -258,18 +272,18 @@ static void worker(void *arg) {
                 good_at=lab_now();
                 answered=round;
                 if(!backup) peer_release();
-            } else if(!isolated && !direct_only) peer_prepare();
+            } else if(RELAY_ENABLED && !isolated && !direct_only) peer_prepare();
         }
         if(backup && !isolated) {
             bool relay=false;
 #ifndef SECURITY_CLIMATE_NODE
-            relay=send_batch('B','D');
+            if(RELAY_ENABLED) relay=send_batch('B','D');
 #endif
-            if(!relay) {
+            if(!relay && LOCAL_ENABLED) {
                 close=true;
                 send_batch('L','D');
             }
-        } else if(ok && close && !reserve) {
+        } else if(LOCAL_ENABLED && ok && close && !reserve) {
             if(send_batch('L','X')) close=false;
         }
         printf("VKR STACK " SOURCE " %u\n",(unsigned)uxTaskGetStackHighWaterMark(NULL));

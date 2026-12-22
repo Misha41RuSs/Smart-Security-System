@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'stand_profile.dart';
+
 final cloudSession = CloudSession();
 
 class CloudSession extends ChangeNotifier {
@@ -28,6 +30,13 @@ class CloudSession extends ChangeNotifier {
     return b[0] == 10 ||
         (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
         (b[0] == 192 && b[1] == 168);
+  }
+
+  StandProfile? _profile;
+  String? _trustedHost;
+  String? caFor(String address) {
+    final host = Uri.parse(address).host;
+    return host == _trustedHost ? _profile?.pem : null;
   }
 
   static SecurityContext? _benchContext;
@@ -60,8 +69,18 @@ class CloudSession extends ChangeNotifier {
     String email,
     String password, {
     bool register = false,
+    StandProfile? profile,
   }) async {
-    baseUrl = validateUrl(address);
+    final url = validateUrl(address);
+    final host = Uri.parse(url).host;
+    if (profile != null && (!isBenchIp(host) || profile.role != 'account')) {
+      throw const FormatException(
+        'Профиль Mac применим только к локальному IP.',
+      );
+    }
+    _profile = profile;
+    _trustedHost = profile == null ? null : host;
+    baseUrl = url;
     _token = null;
     final response = await request(
       'POST',
@@ -85,7 +104,11 @@ class CloudSession extends ChangeNotifier {
     if (baseUrl.isEmpty) {
       throw const FormatException('Сначала укажи адрес облака');
     }
-    final client = HttpClient(context: contextFor(Uri.parse(baseUrl).host))
+    final host = Uri.parse(baseUrl).host;
+    final trust = host == _trustedHost && _profile != null
+        ? (SecurityContext()..setTrustedCertificatesBytes(_profile!.trustBytes))
+        : contextFor(host);
+    final client = HttpClient(context: trust)
       ..connectionTimeout = const Duration(seconds: 10);
     try {
       return await (() async {

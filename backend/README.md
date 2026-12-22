@@ -1,5 +1,7 @@
 # Java-облако
 
+[Настройка через iPhone](../docs/iphone.md). Скрипт `sh lab.sh init` создаёт в `.bench/iphone` приватные профили ESP32-A.json и ESP32-B.json. `sh bench.sh` создаёт account.json с публичным сертификатом для локального входа. Приложение получает файлы от владельца Mac. Сетевой API выдачи ключей не открывается.
+
 Java 21, Spring Boot 3.5, PostgreSQL 17. Бэкенд не открывает COM-порты и не использует Telegram.
 
 ## Почему один Flutter-клиент

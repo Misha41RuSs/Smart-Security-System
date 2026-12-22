@@ -170,11 +170,17 @@ public class LabApi {
         authorize(token);
         int backlog=db.queryForObject("SELECT count(*) FROM lab_spool",Integer.class);
         var open=db.queryForList("SELECT src FROM lab_session WHERE active=true",String.class);
+        // Group by original source. A relayed by B still counts towards A.
+        var nodes=db.query("SELECT src, COUNT(*), COUNT(confirmed), MAX(confirmed) " +
+                        "FROM lab_record GROUP BY src ORDER BY src",
+                (rs,i)->new NodeSummary(rs.getString(1),rs.getLong(2),rs.getLong(3),
+                        rs.getObject(4,Long.class)));
         return Map.of("role",wire.role,"mode",cut,"time",System.currentTimeMillis(),"drop",drop,
                 "sessions",open,"backlog",backlog,"standby",local && backlog==0 && open.isEmpty(),
                 "conflicts",db.queryForObject("SELECT count(*) FROM lab_conflict",Integer.class),
-                "count",db.queryForObject("SELECT count(*) FROM lab_record",Integer.class));
+                "count",nodes.stream().mapToLong(NodeSummary::records).sum(),"nodes",nodes);
     }
+    public record NodeSummary(String source,long records,long confirmed,Long lastConfirmedMs) {}
     @GetMapping("/records")
     public List<Map<String,Object>> records(@RequestHeader("X-Lab") String token,
         @RequestParam(defaultValue="0") long since,@RequestParam(defaultValue="0") int offset,

@@ -38,6 +38,8 @@ cat > .bench/server.ext <<EOF
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
 subjectAltName=IP:$ip${LAB_SAN:-}
 EOF
 openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$ip" \
@@ -48,6 +50,10 @@ openssl verify -CAfile .bench/ca.pem .bench/new.pem
 mv .bench/new.key .bench/leaf/server.key
 mv .bench/new.pem .bench/leaf/server.pem
 openssl x509 -in .bench/ca.pem -outform DER | openssl base64 -A > .bench/ca.b64
+# Public trust anchor only. No account credentials or private keys.
+mkdir -p .bench/iphone
+printf '{"version":1,"role":"account","host":"%s","ca":"%s"}\n' "$ip" "$(cat .bench/ca.b64)" > .bench/iphone/account.tmp
+mv .bench/iphone/account.tmp .bench/iphone/account.json
 if [ ! -s .bench/db-password ]; then openssl rand -hex 24 > .bench/db-password; fi
 export DB_PASSWORD="$(cat .bench/db-password)"
 export BENCH_IP="$ip" BENCH_UID="$(id -u)" CLOUD_DOMAIN="$ip"

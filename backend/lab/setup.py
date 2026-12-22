@@ -17,7 +17,17 @@ data['host']=ip
 tmp=root/'lab.tmp'
 tmp.write_text(json.dumps(data))
 tmp.replace(identity)
+# Out-of-band enrollment. Never put node secrets behind an unauthenticated URL.
+profiles=root/'iphone'
+profiles.mkdir(mode=0o700,exist_ok=True)
+ca=(root/'ca.b64').read_text().strip()
 for n in ('A','B'):
+    profile=dict(version=1,role=n,host=ip,ca=ca,key=data['keys'][n],pair=data['pair'])
+    tmp=profiles/f'ESP32-{n}.tmp'
+    with tmp.open('w') as stream:
+        os.chmod(tmp,0o600)
+        json.dump(profile,stream)
+    tmp.replace(profiles/f'ESP32-{n}.json')
     dest=root/n
     dest.mkdir(exist_ok=True)
     shutil.copyfile(root/'ca.pem',dest/'ca.pem')
@@ -29,4 +39,4 @@ values=dict(BENCH_IP=ip,BENCH_UID=os.getuid() if hasattr(os,'getuid') else 1000,
             BRIDGE_PASSWORD=data['broker']['bridge'])
 (root/'lab.env').write_text(''.join(f'{k}={v}\n' for k,v in values.items()))
 (root/'users').write_text(''.join(f'{k}:{v}\n' for k,v in data['broker'].items()))
-print('Ready:',ip,'Transfer ONLY .bench/A and .bench/B privately to firmware/build/lab/.')
+print('Ready:',ip,'For unified firmware transfer .bench/iphone/ESP32-A.json and ESP32-B.json privately to your phone.')

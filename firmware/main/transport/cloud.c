@@ -2,6 +2,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include "node_clock.h"
+#ifdef VKR_UNIFIED
+#include "runtime.h"
+#include "esp_system.h"
+#endif
 #ifdef VKR_BENCH_TLS
 #include "lwip/ip4_addr.h"
 #endif
@@ -53,6 +57,41 @@ static void (*command_handler)(security_command_t);
 static const uint8_t alert_bits[] = {SECURITY_TOO_CLOSE, SECURITY_BRIGHT, SECURITY_OVERHEAT};
 static const char *alert_names[] = {"DISTANCE", "LIGHT", "OVERHEAT"};
 
+#ifdef VKR_UNIFIED
+// Wi-Fi, account and lab settings share one NVS blob. Preserve the old "config"
+// during migration. The running protocol only sees immutable credentials.
+typedef struct {
+    node_config_t node;
+    connection_profile_t routes;
+} saved_profile_t;
+static bool restarting;
+static void reboot(void *arg) {
+    vTaskDelay(pdMS_TO_TICKS(3500)); // allow the final GATT response and the 2 s sensor/RTC cycle
+    esp_restart();
+}
+static esp_err_t save_profile(const cJSON *root, const node_config_t *next, bool account) {
+    if(restarting || (latest[1] & (SECURITY_ARMED|SECURITY_SIREN))) return ESP_ERR_INVALID_STATE;
+    saved_profile_t *s=calloc(1,sizeof(*s));
+    if(!s) return ESP_ERR_NO_MEM;
+    s->node=*next;
+    s->routes=profile;
+    esp_err_t err=ESP_ERR_INVALID_ARG;
+    if(profile_update(&s->routes,root,account,next->url)) {
+        err=nvs_set_blob(storage,"profile1",s,sizeof(*s));
+        if(err==ESP_OK) err=nvs_commit(storage);
+        if(err==ESP_OK) {
+            restarting=true;
+            if(xTaskCreate(reboot,"apply_profile",3072,NULL,3,NULL)!=pdPASS) {
+                ESP_LOGW(TAG,"Profile saved. Press EN to apply");
+            }
+        }
+    }
+    memset(s,0,sizeof(*s));
+    free(s);
+    return err;
+}
+#endif
+
 static void save_events(void)
 {
     esp_err_t err = nvs_set_blob(storage, "events", &outbox, sizeof(outbox));
@@ -70,9 +109,14 @@ void cloud_publish(const uint8_t packet[18], uint8_t rising)
     sample_clock = measured_ms ? node_clock_source() : "UNKNOWN";
     have_sample = true;
 #ifdef VKR_LAB
-    xSemaphoreGive(lock);
-    lab_sample(packet,rising);
-    return;
+#ifdef VKR_UNIFIED
+    if(profile.lab)
+#endif
+    {
+        xSemaphoreGive(lock);
+        lab_sample(packet,rising);
+        return;
+    }
 #endif
     bool changed = false;
     for (int i = 0; i < 3; i++) {
@@ -113,8 +157,12 @@ esp_err_t cloud_configure(const char *json)
     xSemaphoreTake(lock, portMAX_DELAY);
     node_config_t next = config;
     bool cloud_fields = cJSON_HasObjectItem(root, "url") || cJSON_HasObjectItem(root, "id") || cJSON_HasObjectItem(root, "token");
-    bool valid = copy_string(root,"ssid",next.ssid,sizeof(next.ssid),true)
-        && copy_string(root,"password",next.password,sizeof(next.password),true)
+    bool wifi_fields=true;
+#ifdef VKR_UNIFIED
+    wifi_fields=cJSON_HasObjectItem(root,"ssid") || cJSON_HasObjectItem(root,"password");
+#endif
+    bool valid = copy_string(root,"ssid",next.ssid,sizeof(next.ssid),wifi_fields)
+        && copy_string(root,"password",next.password,sizeof(next.password),wifi_fields)
         && copy_string(root,"url",next.url,sizeof(next.url),cloud_fields)
         && copy_string(root,"id",next.id,sizeof(next.id),cloud_fields)
         && copy_string(root,"token",next.token,sizeof(next.token),cloud_fields)
@@ -128,6 +176,9 @@ esp_err_t cloud_configure(const char *json)
         size_t len = strlen(next.url);
         if (len && next.url[len-1]=='/') next.url[len-1]=0;
     }
+#ifdef VKR_UNIFIED
+    esp_err_t err=valid ? save_profile(root,&next,cloud_fields) : ESP_ERR_INVALID_ARG;
+#else
 #ifdef VKR_LAB
     char host[16]={0};
     if(cJSON_HasObjectItem(root,"labHost")) {
@@ -156,6 +207,7 @@ esp_err_t cloud_configure(const char *json)
             cloud_ready = false;
         }
     }
+#endif
     xSemaphoreGive(lock);
     cJSON *utc = cJSON_GetObjectItemCaseSensitive(root, "utcMs");
     if (err == ESP_OK && cJSON_IsNumber(utc) && utc->valuedouble > 0 && utc->valuedouble < 4102444800000.0)
@@ -172,13 +224,26 @@ void cloud_status(uint8_t result[4])
     result[1] = (configured?1:0) | (wifi_ready?2:0) | (cloud_ready?4:0) | (storage_failed?8:0);
     result[1] |= node_clock_flags();
 #ifdef VKR_LAB
-    lab_status(result);
-#else
+#ifdef VKR_UNIFIED
+    if(profile.lab)
+#endif
+    {
+        lab_status(result);
+        xSemaphoreGive(lock);
+        return;
+    }
+#endif
     result[2] = outbox.count;
     result[3] = outbox.lost > 255 ? 255 : outbox.lost;
-#endif
     xSemaphoreGive(lock);
 }
+
+#ifdef VKR_UNIFIED
+bool cloud_has_account(void) {
+    // In unified builds the node configuration is immutable for this boot.
+    return initialized && config.url[0] && config.token[0];
+}
+#endif
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -229,7 +294,12 @@ static cJSON *exchange(const node_config_t *cfg, cJSON *payload)
         .user_data=&response, .disable_auto_redirect=true,
         .buffer_size=1024, .buffer_size_tx=1024,
     };
-#ifdef VKR_BENCH_TLS
+#ifdef VKR_UNIFIED
+    if(*profile.account_ca) {
+        settings.crt_bundle_attach=NULL;
+        settings.cert_pem=profile.account_ca;
+    }
+#elif defined(VKR_BENCH_TLS)
     if (is_bench_address(cfg->url)) {
         extern const char bench_ca[] asm("_binary_bench_ca_start");
         settings.crt_bundle_attach = NULL;
@@ -286,7 +356,12 @@ static void cloud_task(void *arg)
         }
 #ifdef VKR_LAB
         // Wi-Fi provisioning stays on authenticated BLE. No unrelated poll traffic during a run.
-        vTaskDelay(pdMS_TO_TICKS(1000)); continue;
+#ifdef VKR_UNIFIED
+        if(profile.lab)
+#endif
+        {
+            vTaskDelay(pdMS_TO_TICKS(1000)); continue;
+        }
 #endif
         if (!cfg.url[0] || !cfg.token[0]) { vTaskDelay(pdMS_TO_TICKS(3000)); continue; }
         cJSON *request=cJSON_CreateObject();
@@ -381,6 +456,22 @@ esp_err_t cloud_start(void (*handler)(security_command_t))
     if(nvs_get_blob(storage,"config",&config,&length)==ESP_OK && length==sizeof(config)) {
         configured=true; reconfigure=true;
     }
+#ifdef VKR_UNIFIED
+    saved_profile_t *saved=malloc(sizeof(*saved));
+    if(!saved) return ESP_ERR_NO_MEM;
+    length=sizeof(*saved);
+    esp_err_t read=nvs_get_blob(storage,"profile1",saved,&length);
+    if(read==ESP_OK && length==sizeof(*saved)) {
+        profile=saved->routes;
+        config=saved->node;
+        configured=true;
+        reconfigure=true;
+    }
+    free(saved);
+    if(read!=ESP_ERR_NVS_NOT_FOUND && (read!=ESP_OK || length!=sizeof(saved_profile_t)))
+        return ESP_ERR_INVALID_STATE;
+    ESP_LOGI(TAG,"Unified HTTPS mode: %s",profile.lab?"lab":"account");
+#endif
     length=sizeof(outbox);
     if(nvs_get_blob(storage,"events",&outbox,&length)!=ESP_OK || length!=sizeof(outbox) || outbox.version!=1 || outbox.count>EVENT_CAPACITY) {
         memset(&outbox,0,sizeof(outbox)); outbox.version=1;
@@ -398,7 +489,11 @@ esp_err_t cloud_start(void (*handler)(security_command_t))
     esp_sntp_setservername(0,"pool.ntp.org");
     esp_sntp_init();
     if (xTaskCreate(cloud_task,"cloud",8192,NULL,3,NULL)!=pdPASS) return ESP_ERR_NO_MEM;
-#ifdef VKR_LAB
+#ifdef VKR_UNIFIED
+    if(profile.lab) {
+        ESP_RETURN_ON_ERROR(lab_start(profile.primary,configured),TAG,"laboratory protocol");
+    }
+#elif defined(VKR_LAB)
     static char lab_host[16];
     size_t host_len=sizeof(lab_host);
     if(nvs_get_str(storage,"labHost",lab_host,&host_len)!=ESP_OK) lab_host[0]=0;

@@ -87,3 +87,7 @@ backend/.bench/
 backend/runs/
 **/lab_config.h
 backend/.bench-venv/
+
+# Individual node enrollment files contain secrets, even outside .bench.
+ESP32-A.json
+ESP32-B.json

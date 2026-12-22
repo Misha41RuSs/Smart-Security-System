@@ -26,7 +26,11 @@
 #define STATE_SIZE 18
 #define NOTIFY_INTERVAL_MS 100
 // Increment whenever GATT services/characteristics or their handles change.
-#ifdef VKR_LAB
+#ifdef VKR_UNIFIED
+#include "lab.h"
+#include "runtime.h"
+#define GATT_SCHEMA_VERSION 4
+#elif defined(VKR_LAB)
 #include "lab.h"
 #define GATT_SCHEMA_VERSION 3
 #else
@@ -44,7 +48,13 @@ static const ble_uuid128_t network_uuid = SECURITY_UUID(0x05);
 #if defined(VKR_LAB) && defined(SECURITY_CLIMATE_NODE)
 static const ble_uuid128_t relay_uuid = SECURITY_UUID(0x06);
 #endif
+#ifdef VKR_UNIFIED
+static char config_buffer[3072];
+#define CONFIG_VERSION 2
+#else
 static char config_buffer[1024];
+#define CONFIG_VERSION 1
+#endif
 static size_t config_length;
 static bool config_started;
 static const char *TAG = "security_ble";
@@ -150,7 +160,7 @@ static int provision(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *
 {
     uint8_t frame[20];
     uint16_t length=OS_MBUF_PKTLEN(ctxt->om);
-    if (length<2 || length>20 || ble_hs_mbuf_to_flat(ctxt->om,frame,sizeof(frame),NULL)!=0 || frame[0]!=1)
+    if (length<2 || length>20 || ble_hs_mbuf_to_flat(ctxt->om,frame,sizeof(frame),NULL)!=0 || frame[0]!=CONFIG_VERSION)
         return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     if (frame[1]==0 && length==2) {
         memset(config_buffer,0,sizeof(config_buffer));
@@ -175,7 +185,15 @@ static int provision(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *
 
 static int read_network(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
+#ifdef VKR_UNIFIED
+    uint8_t status[14]={0};
+    cloud_status(status);
+    profile_status(status);
+    if(cloud_has_account()) status[4]|=32;
+    if(profile.lab) status[4]|=lab_recent_reserve();
+#else
     uint8_t status[4]; cloud_status(status);
+#endif
     return os_mbuf_append(ctxt->om,status,sizeof(status))==0?0:BLE_ATT_ERR_INSUFFICIENT_RES;
 }
 
@@ -275,7 +293,11 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             advertise();
         } else {
             atomic_store(&has_gatt_client, true);
-#if !defined(VKR_LAB) || !defined(SECURITY_CLIMATE_NODE)
+#if defined(VKR_UNIFIED) && defined(SECURITY_CLIMATE_NODE)
+            // A connects to the relay characteristic without phone pairing.
+            if(profile.lab && profile.relay) break;
+#endif
+#if defined(VKR_UNIFIED) || !defined(VKR_LAB) || !defined(SECURITY_CLIMATE_NODE)
             int rc = ble_gap_security_initiate(event->connect.conn_handle);
             if (rc != 0 && rc != BLE_HS_EALREADY) {
                 ESP_LOGW(TAG, "Security request failed: %d", rc);
