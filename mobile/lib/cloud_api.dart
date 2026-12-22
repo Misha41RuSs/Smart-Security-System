@@ -106,7 +106,7 @@ class CloudSession extends ChangeNotifier {
     }
     final host = Uri.parse(baseUrl).host;
     final trust = host == _trustedHost && _profile != null
-        ? (SecurityContext()..setTrustedCertificatesBytes(_profile!.trustBytes))
+        ? _profile!.createContext()
         : contextFor(host);
     final client = HttpClient(context: trust)
       ..connectionTimeout = const Duration(seconds: 10);

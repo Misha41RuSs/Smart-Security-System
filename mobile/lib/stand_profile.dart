@@ -57,7 +57,20 @@ class StandProfile {
   final Uint8List der;
   final String? _key, _pair;
 
-  List<int> get trustBytes => Platform.isIOS ? der : utf8.encode(pem);
+  // Use only the certificate from this profile. Some iOS runtimes expect
+  // DER, others use the same PEM reader as desktop Dart.
+  SecurityContext createContext({bool? preferDer}) {
+    if (preferDer ?? Platform.isIOS) {
+      try {
+        return SecurityContext()..setTrustedCertificatesBytes(der);
+      } on TlsException {
+        // Retry the same certificate in PEM in a fresh, empty trust store.
+      } on ArgumentError {
+        // Some runtimes report an unsupported encoding as invalid input.
+      }
+    }
+    return SecurityContext()..setTrustedCertificatesBytes(utf8.encode(pem));
+  }
 
   String get pem {
     final body = base64Encode(der);
@@ -78,10 +91,13 @@ class StandProfile {
     const invalid = FormatException(
       'Некорректный профиль. Выбери JSON из .bench/iphone.',
     );
+    if (raw.trim().isEmpty) {
+      throw const FormatException('Файл пуст. Скопируй профиль с Mac ещё раз.');
+    }
     if (raw.length > 4096) throw invalid;
     final Object? data;
     try {
-      data = jsonDecode(raw);
+      data = jsonDecode(raw.replaceFirst(RegExp(r'^\uFEFF'), ''));
     } on FormatException {
       throw invalid;
     }
@@ -110,13 +126,16 @@ class StandProfile {
             !RegExp(r'^[0-9a-f]{32}$').hasMatch(data['pair'] as String))) {
       throw invalid;
     }
+    const badCertificate = FormatException(
+      'Не удалось прочитать сертификат сервера в профиле. Проверь файл из .bench/iphone на Mac.',
+    );
     final Uint8List der;
     try {
       der = base64Decode(data['ca'] as String);
     } on FormatException {
-      throw invalid;
+      throw badCertificate;
     }
-    if (der.isEmpty || der.first != 0x30) throw invalid;
+    if (der.isEmpty || der.first != 0x30) throw badCertificate;
     final result = StandProfile._(
       role,
       data['host'] as String,
@@ -127,9 +146,9 @@ class StandProfile {
     if (result.pem.length >= 1536) throw invalid;
     // Parse the private CA before sending any fragments or changing trust.
     try {
-      SecurityContext().setTrustedCertificatesBytes(result.trustBytes);
+      result.createContext();
     } catch (_) {
-      throw invalid;
+      throw badCertificate;
     }
     return result;
   }
@@ -140,11 +159,41 @@ class StandProfile {
       extensions: ['json'],
       uniformTypeIdentifiers: ['public.json'],
     );
-    final file = await openFile(acceptedTypeGroups: [jsonFiles]);
-    if (file == null) return null;
-    if (await file.length() > 4096) {
-      throw const FormatException('Профиль слишком большой.');
+    final XFile? file;
+    try {
+      file = await openFile(acceptedTypeGroups: [jsonFiles]);
+    } catch (_) {
+      throw const FormatException(
+        'Не удалось открыть «Файлы». Повтори выбор профиля.',
+      );
     }
-    return parse(await file.readAsString(), role);
+    return file == null ? null : readFile(file, role);
+  }
+
+  static Future<StandProfile> readFile(XFile file, String role) async {
+    final Uint8List bytes;
+    try {
+      if (await file.length().timeout(const Duration(seconds: 10)) > 4096) {
+        throw const FormatException(
+          'Профиль больше 4 КБ. Выбери JSON из .bench/iphone.',
+        );
+      }
+      bytes = await file.readAsBytes().timeout(const Duration(seconds: 10));
+    } on FormatException {
+      rethrow;
+    } catch (_) {
+      throw const FormatException(
+        'Файл недоступен. Сохрани его локально в «Файлах» и выбери ещё раз.',
+      );
+    }
+    final String text;
+    try {
+      text = utf8.decode(bytes);
+    } on FormatException {
+      throw const FormatException(
+        'Нужен JSON в кодировке UTF-8 из .bench/iphone.',
+      );
+    }
+    return parse(text, role);
   }
 }

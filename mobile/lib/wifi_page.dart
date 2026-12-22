@@ -9,7 +9,12 @@ import 'provisioning.dart';
 import 'stand_profile.dart';
 
 class WifiPage extends StatefulWidget {
-  const WifiPage({required this.ble, super.key});
+  const WifiPage({
+    required this.ble,
+    this.pickProfile = StandProfile.pick,
+    super.key,
+  });
+  final Future<StandProfile?> Function(String) pickProfile;
   final BleSecurity ble;
   @override
   State<WifiPage> createState() => _WifiPageState();
@@ -23,10 +28,15 @@ class _WifiPageState extends State<WifiPage> {
       applied = false;
   bool keepWifi = false;
   StandProfile? imported;
+  String? importMessage;
+  bool picking = false;
+  bool get needsProfile =>
+      laboratory && unified && !status!.hasProfile && imported == null;
   late final int session;
   final backupHost = TextEditingController();
   final interval = TextEditingController(text: '5');
   final scroll = ScrollController();
+  final importButton = GlobalKey();
   bool get unified => status?.unified == true;
   bool get sameNode => session == widget.ble.session;
   final labHost = TextEditingController();
@@ -79,6 +89,7 @@ class _WifiPageState extends State<WifiPage> {
     checking = true;
     try {
       final result = await widget.ble.networkStatus();
+      if (busy || applied || !sameNode) return;
       if (mounted) {
         setState(() {
           if (!initialized && result.unified) {
@@ -98,6 +109,7 @@ class _WifiPageState extends State<WifiPage> {
         });
       }
     } catch (error) {
+      if (busy || applied || !sameNode) return;
       debugPrint('BLE network status read failed: $error');
       if (mounted) {
         setState(() {
@@ -129,23 +141,50 @@ class _WifiPageState extends State<WifiPage> {
   }
 
   Future<void> importProfile() async {
+    if (busy || status == null) return;
     final role = status!.role;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      busy = picking = true;
+      importMessage = message = null;
+    });
     try {
-      final picked = await StandProfile.pick(role);
-      if (!mounted || picked == null || !sameNode) return;
+      final picked = await widget.pickProfile(role);
+      if (!mounted) return;
+      if (!sameNode || !widget.ble.ready) {
+        throw const FormatException(
+          'Связь с платой прервалась. Подключись к ней заново и повтори импорт.',
+        );
+      }
+      if (picked == null) {
+        setState(
+          () => importMessage = 'Файл не выбран. Настройки не изменены.',
+        );
+        return;
+      }
       setState(() {
         imported = picked;
         labHost.text = picked.host;
         backupHost.clear();
-        message = null;
       });
     } catch (e) {
       if (mounted) {
-        setState(
-          () => message = e is FormatException
+        setState(() {
+          importMessage = e is FormatException
               ? e.message
-              : 'Не удалось прочитать профиль.',
-        );
+              : 'Не удалось прочитать профиль. Выбери файл ещё раз.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => busy = picking = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final anchor = importButton.currentContext;
+          if (mounted && anchor != null) {
+            unawaited(Scrollable.ensureVisible(anchor, alignment: 0.4));
+          }
+        });
+        unawaited(checkStatus());
       }
     }
   }
@@ -383,7 +422,11 @@ class _WifiPageState extends State<WifiPage> {
                 const Divider(),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.vpn_key),
+                  leading: Icon(
+                    imported != null
+                        ? Icons.check_circle_outline
+                        : Icons.vpn_key,
+                  ),
                   title: Text(
                     imported != null
                         ? 'Профиль готов к записи'
@@ -392,11 +435,14 @@ class _WifiPageState extends State<WifiPage> {
                         : 'Нужен профиль узла',
                   ),
                   subtitle: Text(
-                    'ESP32-${status!.role}.json · только со своего Mac',
+                    imported == null
+                        ? 'ESP32-${status!.role}.json · только со своего Mac'
+                        : 'ESP32-${imported!.role}.json · ${imported!.host}\nНажми «Сохранить и перезапустить ESP32» внизу.',
                   ),
                 ),
                 OutlinedButton.icon(
-                  onPressed: busy ? null : importProfile,
+                  key: importButton,
+                  onPressed: busy || !sameNode ? null : importProfile,
                   icon: const Icon(Icons.folder_open),
                   label: Text(
                     status!.hasProfile || imported != null
@@ -404,11 +450,21 @@ class _WifiPageState extends State<WifiPage> {
                         : 'Открыть профиль из Файлов',
                   ),
                 ),
+                if (picking) const LinearProgressIndicator(),
+                if (importMessage != null)
+                  Semantics(
+                    liveRegion: true,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(importMessage!),
+                    ),
+                  ),
                 if (imported != null)
                   TextButton(
                     onPressed: busy
                         ? null
                         : () => setState(() {
+                            importMessage = null;
                             imported = null;
                             labHost.text = status!.primary;
                             backupHost.text = status!.primary == status!.backup
@@ -542,7 +598,9 @@ class _WifiPageState extends State<WifiPage> {
               ],
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: busy || status == null || !sameNode ? null : save,
+                onPressed: busy || status == null || !sameNode || needsProfile
+                    ? null
+                    : save,
                 child: Text(
                   unified
                       ? 'Сохранить и перезапустить ESP32'
@@ -553,7 +611,9 @@ class _WifiPageState extends State<WifiPage> {
                 const Text(
                   'Перед записью сними охрану и выключи сирену. Очереди сохраняются. При замене сервера ожидающие записи этого режима уйдут по новому адресу.',
                 ),
-              if (busy) const LinearProgressIndicator(),
+              if (needsProfile)
+                Text('Для записи выбери ESP32-${status!.role}.json выше.'),
+              if (busy && !picking) const LinearProgressIndicator(),
               if (message != null)
                 Padding(
                   padding: const EdgeInsets.all(12),
