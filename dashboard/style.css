@@ -213,3 +213,43 @@ tbody tr.focus{background:#1e2237}tbody tr[data-size]:hover{background:#203145}
 
 .xcaption{position:absolute;top:calc(100% + 28px);width:100%;text-align:center;color:var(--dim);font-size:11px}
 #barplot{margin-bottom:54px}
+
+/* Physical controls share the simulator's switches. */
+#bench{margin-bottom:16px}
+#bench .paneltop{border-bottom:1px solid var(--border);flex-wrap:wrap}
+#benchNotice{color:var(--dim);font-size:12px;flex:1;margin:0 12px}
+#bench .warn{color:var(--amber)}
+#recover{min-height:31px;font-size:12px}
+#benchCards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+#benchCards article{padding:15px 19px 17px;min-width:0}
+#benchCards article+article{border-left:1px solid var(--border)}
+.benchHead,.benchHead h3,.benchBtns{display:flex;align-items:center;gap:8px}
+.benchHead{justify-content:space-between}
+.benchHead h3{margin:0;font-size:14px;line-height:1.2}
+.benchHead h3 span{color:var(--role);font:600 14px var(--mono);display:grid;place-items:center;min-width:26px;height:26px;border-radius:7px;background:color-mix(in srgb,var(--role) 11%,transparent)}
+#benchCards .inspect{min-height:28px;background:transparent;border:0;padding:0;gap:2px;color:var(--role);font-size:12px}
+#benchCards .inspect:hover{text-decoration:underline}
+.benchHint{font-size:12px;color:var(--dim);margin:7px 0 8px;min-height:19px}
+#benchCards .tog{margin:0;height:34px;background:transparent;border:0;padding:0}
+#benchCards .tog:hover:not(:disabled){color:var(--teal)}
+.benchBtns{padding-top:10px}
+.benchBtns button{min-height:31px;flex:1;font-size:12px;padding:5px 8px;gap:5px}
+.benchBtns.cuts{height:34px;padding-top:1px}
+.benchBtns.cuts button{min-height:25px;padding:3px;background:transparent}
+dialog.inspectDialog{width:min(1160px,96vw)}
+.inspectDialog table{font-size:12px;width:100%;text-align:left;border-collapse:collapse}
+.inspectDialog td,.inspectDialog th{padding:12px 9px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap}
+.inspectDialog code{color:var(--dim);font-size:11px;user-select:all}
+.inspectDialog .scroll{overflow:auto;max-height:53vh}
+@media(max-width:1160px){
+ #benchCards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #benchCards article:nth-child(n+3){border-top:1px solid var(--border)}
+ #benchCards article:nth-child(odd){border-left:0}
+}
+@media(max-width:660px){
+ #benchCards{grid-template-columns:1fr}
+ #benchCards article+article{border-left:0;border-top:1px solid var(--border)}
+ #benchNotice{order:3;flex:0 0 100%;margin:4px 0}
+ #bench .paneltop h2{font-size:14px}
+ #recover{padding:4px 6px;font-size:11px}
+}

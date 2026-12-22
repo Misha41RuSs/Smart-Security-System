@@ -58,7 +58,7 @@ function configure(){
   $('#pick').value=selected;
   $('#speed').value=speed;
   $('#diagramTitle').textContent=fleet()?'8 групп × '+sim.nodes.length/8+' узл.':'Топология сети';
-  $('#source').textContent=m?'Программная модель · '+list.length/2+' '+(list.length===2?'пара':list.length<=8?'пары':'пар')+' A → B · только в браузере':'Только чтение · '+live.nodes.map(n=>n.port).join(' / ')+' · показания UART';
+  $('#source').textContent=m?'Программная модель · '+list.length/2+' '+(list.length===2?'пара':list.length<=8?'пары':'пар')+' A → B · только в браузере':(live.control?'Управление · ':'Только чтение · ')+live.nodes.map(n=>n.port).join(' / ')+' · показания UART';
   $('#sideTitle').textContent=fleet()?'Управление':m?'Управление моделью':'Параметры узла';
   $('#plotTitle').textContent=m?'Доставка записей':'Поток данных';
   $('#title').textContent=fleet()?'Масштабирование сети':m?'Имитация сети':'Мониторинг сети';
@@ -84,7 +84,8 @@ function details(rebuild=false){
      line('Wi-Fi',meta.wifi==null?'Нет данных':meta.wifi?'Есть IP':'Нет IP')+
      (meta.ble!=null?line('Соединение BLE',meta.ble?colored(teal,'Есть'):'Нет'):'')+
      (guard&&meta.siren!=null?line('Сирена',meta.siren?colored(red,'Включена'):'Выключена'):'')+
-     (meta.path?line('Маршрут',esc(meta.path)):'')+(meta.queue!=null?line('Очередь / потери',meta.queue+' / '+meta.lost):'')+
+     (meta.path?line('Выбор пути',esc(meta.path)):'')+
+     (meta.route?line('Последняя квитанция',esc({C:'Напрямую в C',B:'Через B в C',L:'Записано на L'}[meta.route])):'')+(meta.queue!=null?line('Очередь / потери',meta.queue+' / '+meta.lost):'')+
      (meta.ble!=null?'':'<p class="note">'+(n.online?'Статусы часов и Wi-Fi обновляются по сообщениям платы.':esc(n.state)+' · непрерывность питания не подтверждена.')+'</p>');
     return;
   }
@@ -230,7 +231,7 @@ function topology(force=false){
       });
       ['C','L'].forEach((role,i)=>{
         const s=live.servers[role];
-        machine(role,x2,i?yb:ya,i?'Сервер L':'Облако C',s?.ok?(s.mode==='all'?'Приём закрыт':i?'Очередь '+s.backlog:s.count+' записей'):'Нет статуса',s?.ok,i?amber:blue,scale*.86);
+        machine(role,x2,i?yb:ya,i?'Сервер L':'Облако C',s?.ok?(s.mode==='all'?'Приём закрыт':i?'Очередь '+s.backlog:s.count+' записей'):'Нет статуса',s?.ok&&s.mode!=='all',i?amber:blue,scale*.86);
       });
     }
   }else{
@@ -322,6 +323,7 @@ function animateData(){
 }
 
 function refresh(rebuild=false){
+  renderBench();
   if(comparing())return renderComparison();
   configure();summary();details(rebuild);topology();animateData();plot();
   $('#log').innerHTML=logRows(5);
@@ -345,6 +347,7 @@ async function poll(){
 function selectMode(name){
   if(name===mode)return;
   if(sessions[mode])sessions[mode]={sim,selected,pause,speed};
+  if($("#dialog").open)$("#dialog").close();
   animated=[];mode=name;version++;selected=0;lastMap='';lastSimStep=0;credit=0;configKey='';
   if(sessions[name])({sim,selected,pause,speed}=sessions[name]);
   $('#subnav').hidden=!simOn();
@@ -431,7 +434,7 @@ $('#help').onclick=()=>comparing()?method():modal('Как устроена па�
  '<p><strong>Проверка BLE.</strong> Выключите Wi-Fi на A при работающем B. Через несколько секунд A начнёт передавать через B. Выключите Bluetooth на любом из них и проследите за очередью A.</p>'+
  '<p><strong>Локальный резерв.</strong> Восстановите Wi-Fi и отключите облако. Сервер L примет записи, затем перенесёт их в C при восстановлении. Питание останавливает генерацию, очередь сохраняется. Лимиты на узел — 64 тревоги и 128 измерений.</p>'+
  '<p><strong>Масштабирование.</strong> Устройства добавляются парами A → B. Уменьшение удаляет последние пары вместе с их очередями. Сброс начинает новый опыт с текущим числом узлов. В графике учитывается первая доставка, повторная выгрузка из L исключена. Показаны условные, а не измеренные задержки.</p>':
- '<p><strong>Только чтение.</strong> Используются строки датчиков из USB на скорости 115200. Каждый снимок — одна строка прошивки. Средняя скорость рассчитана за последние 5 секунд. Порт COM3 предназначен для A, COM4 для B.</p>'+
+ '<p><strong>Реальный стенд.</strong> В режиме управления кнопки отправляют команды по USB и меняют приём на серверах. Переключение вкладок не снимает отказы. Для возврата нажмите «Восстановить связь». Показания приходят из USB на скорости 115200. Каждый снимок — одна строка прошивки. Средняя скорость рассчитана за последние 5 секунд. Порт COM3 предназначен для A, COM4 для B.</p>'+
  '<p>Отсутствие свежих снимков дольше 3 с на A или 7 с на B означает потерю наблюдения. Причиной может быть питание, кабель или занятый порт. Состояние Wi-Fi и часов известно только по событиям с момента подключения. Наличие соединения BLE и состояние сирены видны, когда плата передаёт IOT STATUS. Состояние BLE означает наличие соединения, а не доступность адаптера.</p>'+
  '<p>Стрелки и точки показывают направление потока. Частые снимки объединяются в одну анимацию. Для лабораторных прошивок дополнительно читаются квитанции и очереди. Серверы отображаются при запуске с --bench или при получении квитанций.</p>'+
  '<p>Для прошивки, Serial Monitor или capture.py нажмите «Освободить порты» во всех вкладках и подождите 4 секунды. В «Имитации» на платы не поступают команды.</p>');

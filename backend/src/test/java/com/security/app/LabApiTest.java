@@ -22,6 +22,34 @@ class LabApiTest {
     @BeforeEach void reset(){
         db.update("DELETE FROM lab_record");db.update("DELETE FROM lab_conflict");api.fault(ADMIN,"none",0);
     }
+    @Test void inspectSpoolWithoutEnvelope() {
+        var raw=message("L","TEST");
+        var signature=raw.substring(raw.length()-64);
+        db.update("INSERT INTO lab_spool VALUES(?,?,?,'WAIT')",signature,raw,123L);
+        try {
+            var row=LabApi.inspectSpool(db,0).getFirst();
+            assertEquals("A",row.source());
+            assertEquals("WAIT",row.state());
+            assertEquals(raw.split("[|]")[7],row.items().getFirst());
+            assertFalse(row.toString().contains(signature));
+            assertTrue(LabApi.inspectSpool(db,1).isEmpty());
+        } finally {
+            db.update("DELETE FROM lab_spool WHERE signature=?",signature);
+        }
+    }
+    @Test void inspectArchive() {
+        var raw=message("C","TEST");
+        api.receive(raw);
+        api.receive(raw);
+        var row=api.inspect(ADMIN,0).getFirst();
+        assertEquals(2,row.attempts());
+        assertEquals("DIRECT",row.state());
+        assertEquals(raw.split("[|]")[7],row.items().getFirst());
+        assertFalse(row.toString().contains(raw.substring(raw.length()-64)));
+        assertTrue(api.inspect(ADMIN,1).isEmpty());
+        assertThrows(ResponseStatusException.class,()->api.inspect("bad",0));
+        assertThrows(ResponseStatusException.class,()->api.inspect(ADMIN,-1));
+    }
     @Test void persistedBeforeLostAck() {
         var raw=message("C","TEST");
         api.fault(ADMIN,"none",1);

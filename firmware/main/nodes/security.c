@@ -261,7 +261,11 @@ static void uart_task(void *arg)
     uint8_t *data = (uint8_t *) malloc(BUF_SIZE);
 
     while (1) {
+#ifdef VKR_LAB
+        int len = lab_uart_line(data, BUF_SIZE);
+#else
         int len = uart_read_bytes(EX_UART_NUM, data, BUF_SIZE - 1, 20 / portTICK_PERIOD_MS);
+#endif
         if (len > 0) {
             data[len] = '\0';
 #ifdef VKR_LAB

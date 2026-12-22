@@ -8,5 +8,7 @@ if not errorlevel 1 (
   start "" http://127.0.0.1:8765/
   exit /b
 )
-"%PY%" -B monitor.py --open
+set "BENCH=..\backend\.bench\panel"
+if exist "..\backend\.bench\lab.json" set "BENCH=..\backend\.bench"
+"%PY%" -B monitor.py --control --bench "%BENCH%" --open
 if errorlevel 1 pause

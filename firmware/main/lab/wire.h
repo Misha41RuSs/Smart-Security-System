@@ -6,12 +6,12 @@
 #define LAB_KEY profile.key
 #define LAB_PAIR profile.pair
 #define LAB_HOST profile.primary
-#define RELAY_ENABLED (profile.lab && profile.relay)
+#define RELAY_CONFIGURED (profile.lab && profile.relay)
 #define LOCAL_ENABLED (profile.lab && profile.local)
 #define SAMPLE_MS (1000LL*profile.period)
 #else
 #include "lab_config.h"
-#define RELAY_ENABLED true
+#define RELAY_CONFIGURED true
 #define LOCAL_ENABLED true
 #define SAMPLE_MS 5000
 #endif
@@ -20,6 +20,7 @@
 #else
 #define SOURCE "A"
 #endif
+#define RELAY_ENABLED lab_relay_active()
 #define FRAME_SIZE 1536
 #define RESP_SIZE 168
 #define PEER_SIZE (FRAME_SIZE+28)

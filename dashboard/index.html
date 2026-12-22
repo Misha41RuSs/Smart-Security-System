@@ -6,7 +6,7 @@
 <title>IoT Lab · Мониторинг сети</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
-<script defer src="model.js"></script><script defer src="icons.js"></script><script defer src="app.js"></script>
+<script defer src="model.js"></script><script defer src="icons.js"></script><script defer src="panel.js"></script><script defer src="app.js"></script>
 </head>
 <body>
 <header><div class="top wrap">
@@ -55,6 +55,14 @@
 <div id="observation">
 <div id="banner" hidden></div>
 <section id="metrics" aria-label="Состояние сети"></section>
+<section class="panel" id="bench" hidden aria-labelledby="benchTitle">
+  <div class="paneltop">
+    <h2 id="benchTitle">Управление стендом</h2>
+    <span id="benchNotice" role="status"></span>
+    <button id="recover"><i data-icon="reset"></i>Восстановить связь</button>
+  </div>
+  <div id="benchCards"></div>
+</section>
 <div class="rowmain">
 <section class="panel map" id="map">
 <div class="paneltop"><h2 id="diagramTitle">Топология сети</h2><div class="inrow"><span id="mapnote"></span><button class="small" id="expand" title="Развернуть схему" aria-label="Развернуть схему"><i data-icon="zoom"></i></button></div></div>

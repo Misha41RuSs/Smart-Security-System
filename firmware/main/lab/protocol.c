@@ -1,4 +1,6 @@
 #include "wire.h"
+#include "driver/uart.h"
+#include "esp_system.h"
 #include "node_clock.h"
 #include "security_ble.h"
 #include "nvs.h"
@@ -97,10 +99,103 @@ void lab_status(uint8_t status[4]) {
     status[2]=count[0]; status[3]=lost>255?255:lost;
     xSemaphoreGive(mutex);
 }
+static atomic_bool wifi_paused, relay_paused;
+bool lab_wifi_paused(void) {return wifi_paused;}
+bool lab_relay_active(void) {return RELAY_CONFIGURED && !relay_paused;}
+
+// Console clients send complete lines. Preserve legacy non-LAB commands
+// terminated by an idle gap, but never execute a partial UI command.
+int lab_uart_line(uint8_t *data,size_t capacity) {
+    size_t n=0;
+    bool bad=false;
+    for(;;) {
+        uint8_t c;
+        if(uart_read_bytes(UART_NUM_0,&c,1,pdMS_TO_TICKS(200))!=1) {
+            if(n && !bad && !(n>=6 && !memcmp(data,"LAB UI",6))) break;
+            if(!n && !bad) return 0;
+            bad=true;
+            continue;
+        }
+        if(c=='\n') break;
+        if(c=='\r') continue;
+        if(!c || n+1>=capacity) bad=true;
+        if(!bad) data[n++]=c;
+    }
+    data[n]=0;
+    return bad?0:(int)n;
+}
+
+static void panel_status(void) {
+    printf("VKR PANEL " SOURCE " 1 %d %d %d %d %d %d %d %lu\n",
+           (int)wifi_paused,(int)RELAY_CONFIGURED,(int)RELAY_ENABLED,(int)isolated,
+           (int)direct_only,count[0],count[1],(unsigned long)lost);
+}
+
+// No raw console passthrough. An explicit role prevents crossed USB cables
+// from applying an action to the other board. Called under the journal mutex.
+static void ui_command(const char *text) {
+    char token[9],action[16],tail;
+    unsigned offset;
+    if(sscanf(text,"LAB UI " SOURCE " %8[0-9a-f] %15[A-Z_] %u%c",
+              token,action,&offset,&tail)!=3 || strlen(token)!=8) return;
+    const char *result="OK";
+    bool restart=false;
+    if(!strcmp(action,"WIFI_OFF")) wifi_paused=true;
+    else if(!strcmp(action,"WIFI_ON")) wifi_paused=false;
+    else if(!strcmp(action,"BLE_OFF")) relay_paused=true;
+    else if(!strcmp(action,"BLE_ON")) {
+        if(!RELAY_CONFIGURED) result="PROFILE";
+        else relay_paused=false;
+    } else if(!strcmp(action,"RESTORE")) {
+        wifi_paused=false;relay_paused=false;isolated=false;
+#ifndef VKR_DIRECT_ONLY
+        direct_only=false;phone_mode=false;
+#endif
+    } else if(!strcmp(action,"RESTART")) {
+        if(!have || (latest[1]&(SECURITY_ARMED|SECURITY_SIREN))) result="BUSY";
+        else restart=true;
+#ifndef SECURITY_CLIMATE_NODE
+    } else if(!strcmp(action,"TEST")) {
+        if(!have || (latest[1]&(SECURITY_ARMED|SECURITY_SIREN))) result="BUSY";
+        else if(count[0]>=LAB_ALERTS) result="FULL";
+        else {
+            int before=count[0];
+            capture(4);
+            if(count[0]==before) result="STORAGE";
+        }
+#endif
+    } else if(!strcmp(action,"QUEUE") && offset<LAB_CAP) {
+        // Page by physical slot. The next page resumes after the last slot.
+        int next=-1,rows=0;
+        for(int i=offset;i<LAB_CAP;i++) {
+            if(!slots[i].boot) continue;
+            if(rows==12) {next=i;break;}
+            record_t r;
+            char item[162];
+            if(!fetch(i,&r) || item_text(item,sizeof(item),&r)<=0) {result="STORAGE";break;}
+            printf("VKR ROW " SOURCE " %s %s\n",token,item);
+            rows++;
+        }
+        printf("VKR PAGE " SOURCE " %s %d %d\n",token,next,rows);
+    } else result="UNKNOWN";
+    panel_status();
+    printf("VKR DONE " SOURCE " %s %s\n",token,result);
+    if(restart) {
+        fflush(stdout);
+        uart_wait_tx_done(UART_NUM_0,pdMS_TO_TICKS(100));
+        esp_restart();
+    }
+}
+
 bool lab_command(const char *text) {
     if(!enabled || strncmp(text,"LAB ",4)) return false;
     int n;
     xSemaphoreTake(mutex,portMAX_DELAY);
+    if(!strncmp(text+4,"UI ",3)) {
+        ui_command(text);
+        xSemaphoreGive(mutex);
+        return true;
+    }
     if(!strncmp(text+4,"FIFO",4)) priority=0;
     else if(!strncmp(text+4,"DEADLINE",8)) priority=1;
     else if(!strncmp(text+4,"DIRECT",6)) direct_only=true;
@@ -230,6 +325,11 @@ static void controller(void *arg) {
             deadline=next+LAB_TIMEOUT;next+=LAB_PERIOD;
         }
         xSemaphoreTake(mutex,portMAX_DELAY);
+        static int64_t next_status;
+        if(now>=next_status) {
+            panel_status();
+            next_status=now+2000;
+        }
         if(have && now>=sample) {
             if(sample_on) capture(0);
             sample+=SAMPLE_MS;
@@ -254,8 +354,8 @@ static void worker(void *arg) {
     int64_t good_at=-10000;
     for(;;) {
         if(!ready) {vTaskDelay(pdMS_TO_TICKS(100));continue;}
-        if(isolated || direct_only || phone_mode) peer_release();
-        if(prepare_link!=prepared && !isolated && !direct_only) {
+        if(isolated || direct_only || phone_mode || !RELAY_ENABLED) peer_release();
+        if(RELAY_ENABLED && prepare_link!=prepared && !isolated && !direct_only) {
             prepared=prepare_link;peer_prepare();
         }
         if(RELAY_ENABLED && !isolated && !direct_only && peer_pending()) peer_serve(lab_now()-good_at<=LAB_PERIOD);

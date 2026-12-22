@@ -181,6 +181,30 @@ public class LabApi {
                 "count",nodes.stream().mapToLong(NodeSummary::records).sum(),"nodes",nodes);
     }
     public record NodeSummary(String source,long records,long confirmed,Long lastConfirmedMs) {}
+    // L pages contain batches, C pages contain records. Do not expose
+    // signatures or replayable envelopes to the operator.
+    public record Inspection(String source,String state,long at,int attempts,List<String> items) {}
+    @GetMapping("/inspect")
+    public List<Inspection> inspect(@RequestHeader("X-Lab") String token,
+            @RequestParam(defaultValue="0") int offset) {
+        authorize(token);
+        if(offset<0) throw new ResponseStatusException(BAD_REQUEST);
+        if(local) return inspectSpool(db,offset);
+        return db.query("SELECT src,route,seen,attempts,payload FROM lab_record " +
+                "ORDER BY seen DESC,src,eid LIMIT 13 OFFSET ?", (rs,i)->
+                new Inspection(rs.getString(1),rs.getString(2),rs.getLong(3),rs.getInt(4),
+                        List.of(rs.getString(5))),offset);
+    }
+
+    static List<Inspection> inspectSpool(JdbcTemplate db,int offset) {
+        return db.query("SELECT envelope,state,enqueued FROM lab_spool " +
+                "ORDER BY enqueued,signature LIMIT 13 OFFSET ?", (rs,i)-> {
+            var fields=rs.getString(1).split("[|]",-1);
+            return new Inspection(fields[1],rs.getString(2),rs.getLong(3),0,
+                    List.of(fields[7].split(",")));
+        },offset);
+    }
+
     @GetMapping("/records")
     public List<Map<String,Object>> records(@RequestHeader("X-Lab") String token,
         @RequestParam(defaultValue="0") long since,@RequestParam(defaultValue="0") int offset,

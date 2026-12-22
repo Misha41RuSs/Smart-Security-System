@@ -326,6 +326,9 @@ static void cloud_task(void *arg)
     int64_t lease_until=0, last_command=0;
     const char *last_status="APPLIED";
     bool wifi_started=false;
+#ifdef VKR_LAB
+    bool paused=false;
+#endif
     bool server_supports_time = false;
     unsigned retry_seconds=3;
     while (1) {
@@ -335,6 +338,24 @@ static void cloud_task(void *arg)
         bool apply=reconfigure, ready=wifi_ready;
         reconfigure=false;
         xSemaphoreGive(lock);
+#ifdef VKR_LAB
+        // Only this task owns the station. No NVS changes or BLE shutdown.
+        if (lab_wifi_paused()) {
+            if (wifi_started && esp_wifi_stop()!=ESP_OK) {
+                vTaskDelay(pdMS_TO_TICKS(250));
+                continue;
+            }
+            wifi_started=false;
+            paused=true;
+            xSemaphoreTake(lock,portMAX_DELAY);
+            wifi_ready=false;
+            cloud_ready=false;
+            xSemaphoreGive(lock);
+            vTaskDelay(pdMS_TO_TICKS(150));
+            continue;
+        }
+        if (paused) { apply=true; paused=false; }
+#endif
         if (apply && cfg.ssid[0]) {
             if (wifi_started) { esp_wifi_stop(); }
             xSemaphoreTake(lock,portMAX_DELAY); wifi_ready=false; cloud_ready=false; xSemaphoreGive(lock);
@@ -346,7 +367,6 @@ static void cloud_task(void *arg)
             esp_err_t err=esp_wifi_set_config(WIFI_IF_STA,&wifi);
             if (err==ESP_OK) err=esp_wifi_start();
             wifi_started=err==ESP_OK;
-            if (wifi_started) esp_wifi_connect();
             ready=false; lease_until=0; last_command=0;
             server_supports_time = false;
         }
